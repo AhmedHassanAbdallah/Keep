@@ -262,7 +262,7 @@
     $("#note-dialog-title").textContent = n ? "تعديل ملاحظة" : "ملاحظة جديدة";
     $('#note-form [data-action="delete"]').hidden = !n;
     $("#note-dialog").showModal();
-    if (!n) setTimeout(() => f.title.focus(), 50);
+    if (!n) f.title.focus();
   }
 
   function saveNoteFromForm() {
@@ -428,7 +428,7 @@
     $$('#request-form [data-action="delete"], #request-form [data-action="duplicate"]').forEach((b) => (b.hidden = !id));
     $("#request-dialog").showModal();
     $("#request-form .sheet-content").scrollTop = 0;
-    if (!id) setTimeout(() => f.title.focus(), 50);
+    if (!id) f.title.focus();
   }
 
   function saveRequestFromForm() {
