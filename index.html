@@ -96,8 +96,12 @@
             <span>لون التصميم</span>
             <div id="accent-picker" class="swatches" role="radiogroup" aria-label="لون التصميم"></div>
           </div>
-          <label class="field"><span>ملاحظة أسفل الصفحة (اختياري)</span><input name="footerNote" placeholder="مثال: هذا المستند صادر من قسم الصيانة"></label>
-          <label class="check"><input type="checkbox" name="showSignature"> إظهار خانات التوقيع في طلبات الخامات</label>
+          <div class="field">
+            <span>البيانات اللي تظهر في الملف (الاسم بيظهر دايماً)</span>
+            <div id="pdf-show" class="checks"></div>
+          </div>
+          <label class="check"><input type="checkbox" name="showSignature"> خانة توقيع في طلبات الخامات</label>
+          <label class="field"><span>ملاحظة صغيرة أسفل الصفحة (اختياري)</span><input name="footerNote" placeholder="مثال: قسم الصيانة"></label>
         </div>
 
         <div class="form-actions">
@@ -230,11 +234,17 @@
       <div class="preview-stage" id="preview-stage"></div>
       <div class="sheet-foot">
         <button type="button" class="btn primary" id="pdf-download">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
-          تحميل PDF
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+          حفظ PDF
         </button>
-        <button type="button" class="btn ghost" id="pdf-share" hidden>مشاركة</button>
-        <button type="button" class="btn ghost" id="pdf-print">طباعة</button>
+        <button type="button" class="btn ghost" id="pdf-share" hidden>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
+          مشاركة
+        </button>
+        <button type="button" class="btn ghost" id="pdf-print">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2"/><path d="M6 14h12v7H6z"/></svg>
+          طباعة
+        </button>
       </div>
     </div>
   </dialog>
@@ -248,7 +258,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="busy" class="busy" hidden><div class="spinner"></div><p>جاري تجهيز الملف…</p></div>
 
-  <script src="vendor/html2pdf.bundle.min.js" defer></script>
+  <script src="js/pdf.js" defer></script>
   <script src="js/app.js" defer></script>
 </body>
 </html>

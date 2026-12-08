@@ -1,5 +1,5 @@
-/* دفتر الشغل — Work notes & material requests with branded PDF export.
-   All data is stored locally in the browser (localStorage). */
+/* دفتر الشغل — Work notes & material requests with branded vector PDF export.
+   All data stays in the browser: records in localStorage, photos in IndexedDB. */
 (() => {
   "use strict";
 
@@ -22,7 +22,7 @@
   const defaultState = () => ({
     profile: {
       name: "", title: "", company: "", department: "", phone: "", email: "", address: "",
-      logo: "", extra: [], accent: ACCENTS[0].c, footerNote: "", showSignature: true,
+      logo: "", extra: [], accent: ACCENTS[0].c, footerNote: "", showSignature: true, pdfShow: null,
     },
     notes: [],
     requests: [],
@@ -34,7 +34,7 @@
   let requestsFilter = "all";
   let editingNoteId = null;
   let editingRequestId = null;
-  let pendingDoc = null; // { html, filename }
+  let pendingDoc = null; // { html, footer, filename, title, blob, promise }
 
   function load() {
     try {
@@ -110,6 +110,64 @@
   function topHost() {
     const open = $$("dialog[open]");
     return open[open.length - 1] || document.body;
+  }
+
+  // ---------- Photo store (IndexedDB; localStorage is too small for photos) ----------
+  const images = new Map(); // id -> data URL (all loaded at start-up)
+  let idb = null;
+  function openDb() {
+    if (idb) return idb;
+    idb = new Promise((resolve, reject) => {
+      const req = indexedDB.open("keep-workbook", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("images");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return idb;
+  }
+  async function idbDo(mode, fn) {
+    const db = await openDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("images", mode);
+      const r = fn(tx.objectStore("images"));
+      tx.oncomplete = () => resolve(r && r.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function loadImages() {
+    try {
+      const db = await openDb();
+      await new Promise((resolve, reject) => {
+        const req = db.transaction("images").objectStore("images").openCursor();
+        req.onsuccess = () => {
+          const c = req.result;
+          if (!c) return resolve();
+          images.set(c.key, c.value);
+          c.continue();
+        };
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) {
+      console.error("Photo storage unavailable", e);
+    }
+  }
+  async function putImage(id, dataUrl) {
+    await idbDo("readwrite", (st) => st.put(dataUrl, id));
+    images.set(id, dataUrl);
+  }
+  function usedImageIds() {
+    const used = new Set();
+    state.requests.forEach((r) => (r.items || []).forEach((it) => it.imageId && used.add(it.imageId)));
+    return used;
+  }
+  // Drop photos no saved request uses any more (removed items, deleted requests, unsaved drafts).
+  async function gcImages(keep = []) {
+    const used = usedImageIds();
+    keep.forEach((id) => id && used.add(id));
+    const stale = [...images.keys()].filter((id) => !used.has(id));
+    if (!stale.length) return;
+    stale.forEach((id) => images.delete(id));
+    try { await idbDo("readwrite", (st) => stale.forEach((id) => st.delete(id))); } catch (e) { console.error(e); }
   }
 
   function applyTheme() {
@@ -288,6 +346,7 @@
     box.innerHTML = list.map((r) => {
       const items = r.items || [];
       const names = items.map((i) => i.name).filter(Boolean);
+      const thumbs = items.map((i) => i.imageId && images.get(i.imageId)).filter(Boolean);
       return `
       <button class="card item-card" data-id="${esc(r.id)}">
         <div class="row">
@@ -301,11 +360,13 @@
           <span>${items.length} ${items.length === 1 ? "خامة" : items.length >= 3 && items.length <= 10 ? "خامات" : "خامة"}</span>
           ${r.neededBy ? `<span>مطلوب قبل: ${esc(fmtDate(r.neededBy))}</span>` : ""}
         </div>
+        ${thumbs.length ? `<div class="thumbs">${thumbs.slice(0, 5).map((t) => `<img src="${t}" alt="">`).join("")}${thumbs.length > 5 ? `<span>+${thumbs.length - 5}</span>` : ""}</div>` : ""}
       </button>`;
     }).join("");
   }
 
   function itemRowHTML(it, i) {
+    const img = it.imageId && images.get(it.imageId);
     return `
       <div class="mat-item" data-i="${i}">
         <div class="mat-item-head">
@@ -322,6 +383,15 @@
           <label class="field"><span>الوحدة</span><input data-k="unit" list="units-list" value="${esc(it.unit)}" placeholder="شيكارة"></label>
           <label class="field full"><span>التوصيف / المواصفات</span><textarea data-k="spec" rows="2" placeholder="المقاس، النوع، الماركة، اللون، الدرجة…">${esc(it.spec)}</textarea></label>
         </div>
+        <div class="mat-photo">
+          ${img ? `<img src="${img}" alt="صورة الخامة">` : ""}
+          <label class="btn ghost sm">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            ${img ? "تغيير الصورة" : "إضافة صورة للخامة"}
+            <input type="file" accept="image/*" data-photo hidden>
+          </label>
+          ${img ? `<button type="button" class="btn text danger sm" data-photo-remove>إزالة الصورة</button>` : ""}
+        </div>
       </div>`;
   }
 
@@ -335,7 +405,7 @@
       inputs[inputs.length - 1]?.focus();
     }
   }
-  const blankItem = () => ({ name: "", qty: "", unit: "", spec: "" });
+  const blankItem = () => ({ name: "", qty: "", unit: "", spec: "", imageId: "" });
 
   function openRequest(id, template) {
     editingRequestId = id || null;
@@ -366,8 +436,8 @@
       return null;
     }
     const items = draftItems
-      .map((it) => ({ name: it.name.trim(), qty: String(it.qty).trim(), unit: it.unit.trim(), spec: it.spec.replace(/\s+$/, "") }))
-      .filter((it) => it.name || it.qty || it.spec);
+      .map((it) => ({ name: it.name.trim(), qty: String(it.qty).trim(), unit: it.unit.trim(), spec: it.spec.replace(/\s+$/, ""), imageId: it.imageId || "" }))
+      .filter((it) => it.name || it.qty || it.spec || it.imageId);
     if (!items.length) {
       toast("أضف خامة واحدة على الأقل");
       return null;
@@ -403,6 +473,7 @@
     draftItems = items.map((x) => ({ ...x }));
     renderItems();
     renderRequests();
+    gcImages();
     return req;
   }
 
@@ -412,6 +483,8 @@
     const f = $("#profile-form");
     ["name", "title", "company", "department", "phone", "email", "address", "footerNote"].forEach((k) => (f[k].value = p[k] || ""));
     f.showSignature.checked = p.showSignature !== false;
+    $("#pdf-show").innerHTML = PDF_FIELDS.map(([k, l]) =>
+      `<label class="check"><input type="checkbox" data-show="${k}" ${shows(p, k) ? "checked" : ""}> ${l}</label>`).join("");
     renderLogo(p.logo);
     renderExtra(p.extra);
     renderSwatches(p.accent);
@@ -457,13 +530,14 @@
       address: f.address.value.trim(),
       footerNote: f.footerNote.value.trim(),
       showSignature: f.showSignature.checked,
+      pdfShow: Object.fromEntries($$("#pdf-show [data-show]").map((c) => [c.dataset.show, c.checked])),
       logo: draftLogo || "",
       accent: draftAccent || ACCENTS[0].c,
       extra,
     };
   }
 
-  function resizeImage(file, max = 360) {
+  function resizeImage(file, max = 360, type = "image/png") {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onerror = reject;
@@ -475,8 +549,10 @@
           const w = Math.round(img.width * scale), h = Math.round(img.height * scale);
           const c = document.createElement("canvas");
           c.width = w; c.height = h;
-          c.getContext("2d").drawImage(img, 0, 0, w, h);
-          resolve(c.toDataURL("image/png"));
+          const ctx = c.getContext("2d");
+          if (type === "image/jpeg") { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL(type, 0.86));
         };
         img.src = reader.result;
       };
@@ -485,39 +561,38 @@
   }
 
   // ---------- PDF templates ----------
-  function docHeader(profile, kind, number) {
-    const p = profile;
-    const roleParts = [p.title, p.company].filter(Boolean);
-    const first = (p.name || "").trim().split(/\s+/);
-    const initials = /[A-Za-z]/.test(first[0] || "") ? first.slice(0, 2).map((w) => w[0]).join("").toUpperCase() : (first[0] || "").charAt(0);
-    const contact = [
-      ["القسم", p.department],
-      ["الهاتف", p.phone, "ltr"],
-      ["البريد", p.email, "ltr"],
-      ["العنوان", p.address],
-      ...(p.extra || []).map((e) => [e.label, e.value]),
-    ].filter(([l, v]) => l && v);
+  // Which profile details go into the PDF (chosen by the user in «بياناتي»).
+  const PDF_FIELDS = [
+    ["title", "المسمى الوظيفي"], ["company", "الشركة"], ["logo", "الشعار / الصورة"], ["phone", "الهاتف"],
+    ["email", "البريد الإلكتروني"], ["department", "القسم"], ["address", "العنوان"], ["extra", "البيانات الإضافية"],
+  ];
+  const DEFAULT_PDF_SHOW = { title: true, company: true, logo: true, phone: true, email: false, department: false, address: false, extra: false };
+  const shows = (p, k) => ({ ...DEFAULT_PDF_SHOW, ...(p.pdfShow || {}) })[k];
+
+  function docHeader(p) {
+    const role = [shows(p, "title") && p.title, shows(p, "company") && p.company].filter(Boolean).join(" · ");
     return `
-      <div class="doc-header">
-        <div class="doc-logo">${p.logo ? `<img src="${p.logo}" alt="">` : `<span class="initials">${esc(initials || "✦")}</span>`}</div>
-        <div class="doc-owner">
-          <div class="name">${esc(p.name || "اسمك هنا")}</div>
-          ${roleParts.length ? `<div class="role">${esc(roleParts.join(" — "))}</div>` : ""}
+      <div class="d-head">
+        <div class="d-who">
+          <div class="d-name">${esc(p.name || "اسمك هنا")}</div>
+          ${role ? `<div class="d-role">${esc(role)}</div>` : ""}
         </div>
-        <div class="doc-kind">
-          <div class="kind">${esc(kind)}</div>
-          ${number ? `<div class="num"><bdi>${esc(number)}</bdi></div>` : ""}
-        </div>
+        ${shows(p, "logo") && p.logo ? `<img class="d-logo" src="${p.logo}" alt="">` : ""}
       </div>
-      ${contact.length ? `<div class="doc-contact">${contact.map(([l, v, dir]) =>
-        `<div class="ci"><b>${esc(l)}:</b><span${dir ? ` dir="${dir}"` : ""}>${esc(v)}</span></div>`).join("")}</div>` : ""}`;
+      <div class="d-rule"><div class="a"></div><div class="b"></div></div>`;
   }
 
-  function docFooter(profile) {
-    return `<div class="doc-footer">
-      <span>${esc(profile.footerNote || (profile.company ? profile.company : profile.name))}</span>
-      <span>تاريخ الإصدار: ${esc(dateTimeFmt.format(new Date()))}</span>
-    </div>`;
+  // Footer is drawn at the bottom of every PDF page.
+  function docFooterHTML(p) {
+    const contact = [
+      shows(p, "phone") && p.phone ? `<span dir="ltr">${esc(p.phone)}</span>` : "",
+      shows(p, "email") && p.email ? `<span dir="ltr">${esc(p.email)}</span>` : "",
+      shows(p, "department") && p.department ? `<span>${esc(p.department)}</span>` : "",
+      shows(p, "address") && p.address ? `<span>${esc(p.address)}</span>` : "",
+      ...(shows(p, "extra") ? (p.extra || []).filter((e) => e.value).map((e) => `<span>${e.label ? esc(e.label) + ": " : ""}${esc(e.value)}</span>`) : []),
+    ].filter(Boolean);
+    const right = contact.length ? contact.join("") : `<span>${esc(p.name)}</span>`;
+    return `<div class="d-foot"><div class="contact">${right}</div><div>${esc(p.footerNote || "")}</div></div>`;
   }
 
   function wrapDoc(inner, profile) {
@@ -527,62 +602,65 @@
 
   function requestDocHTML(r, profile = state.profile) {
     const items = r.items || [];
-    const meta = [
-      ["المشروع / الغرض", r.title],
-      ["تاريخ الطلب", fmtDate(r.date)],
+    const facts = [
+      ["المشروع", r.title],
       r.neededBy ? ["مطلوب قبل", fmtDate(r.neededBy)] : null,
-      r.to ? ["موجّه إلى", r.to] : null,
-      ["الحالة", STATUS[r.status] || ""],
+      r.to ? ["إلى", r.to] : null,
     ].filter(Boolean);
-    const rows = items.map((it, i) => `
-      <tr class="avoid-break">
-        <td class="c-idx">${i + 1}</td>
-        <td class="c-name">${esc(it.name)}</td>
-        <td class="c-qty">${esc(fmtQty(it.qty))}</td>
-        <td class="c-unit">${esc(it.unit)}</td>
-        <td class="spec">${esc(it.spec) || '<span style="color:#9aa5b1">—</span>'}</td>
-      </tr>`).join("");
+    const rows = items.map((it, i) => {
+      const img = it.imageId && images.get(it.imageId);
+      return `
+      <div class="d-item" data-keep>
+        <div class="d-idx">${i + 1}</div>
+        ${img ? `<img class="d-photo" src="${img}" alt="">` : ""}
+        <div class="d-main">
+          <div class="d-iname">${esc(it.name)}</div>
+          ${it.spec ? `<div class="d-spec">${esc(it.spec)}</div>` : ""}
+        </div>
+        <div class="d-qty">
+          <div class="n">${esc(fmtQty(it.qty)) || "—"}</div>
+          ${it.unit ? `<div class="u">${esc(it.unit)}</div>` : ""}
+        </div>
+      </div>`;
+    }).join("");
     const inner = `
-      ${docHeader(profile, "طلب خامات", r.number)}
-      <div class="doc-meta avoid-break">${meta.map(([l, v]) => `<div class="m"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div></div>`).join("")}</div>
-      <div class="doc-section-title"><span>الخامات المطلوبة</span></div>
-      <table class="doc-table">
-        <thead><tr><th class="c-idx">#</th><th class="c-name">الخامة</th><th class="c-qty">الكمية</th><th class="c-unit">الوحدة</th><th>التوصيف / المواصفات</th></tr></thead>
-        <tbody>${rows}</tbody>
-        <tfoot><tr class="avoid-break"><td></td><td colspan="4">إجمالي عدد البنود: ${items.length}</td></tr></tfoot>
-      </table>
-      ${r.notes ? `<div class="avoid-break"><div class="doc-section-title"><span>ملاحظات</span></div><div class="doc-box">${esc(r.notes)}</div></div>` : ""}
+      ${docHeader(profile)}
+      <div class="d-title-row" data-keep>
+        <div class="d-title">طلب خامات</div>
+        <div class="d-sub"><bdi>${esc(r.number)}</bdi> · ${esc(fmtDate(r.date))}</div>
+      </div>
+      <div class="d-facts" data-keep-next>${facts.map(([l, v]) => `<div class="d-fact"><b>${esc(l)}:</b> ${esc(v)}</div>`).join("")}</div>
+      <div class="d-items">${rows}</div>
+      <div class="d-count">عدد البنود: ${items.length}</div>
+      ${r.notes ? `<div class="d-section"><div class="d-label" data-keep-next>ملاحظات</div><div class="d-text">${esc(r.notes)}</div></div>` : ""}
       ${profile.showSignature !== false ? `
-      <div class="doc-sign avoid-break">
+      <div class="d-sign" data-keep>
         <div class="s"><div class="l">مقدم الطلب</div><div class="n">${esc(profile.name)}</div><div class="line"></div></div>
-        <div class="s"><div class="l">الاعتماد</div><div class="n"></div><div class="line"></div></div>
-        <div class="s"><div class="l">الاستلام</div><div class="n"></div><div class="line"></div></div>
-      </div>` : ""}
-      <div class="avoid-break">${docFooter(profile)}</div>`;
+      </div>` : ""}`;
     return wrapDoc(inner, profile);
   }
 
   function noteBlockHTML(n) {
+    const meta = [fmtDate(n.date), n.category].filter(Boolean).map(esc).join(" · ");
     return `
-      <div class="doc-note">
-        <div class="avoid-break">
-          <div class="doc-note-title">${esc(n.title)}</div>
-          <div class="doc-tags">
-            <span class="doc-tag accent">${esc(fmtDate(n.date))}</span>
-            ${n.category ? `<span class="doc-tag">${esc(n.category)}</span>` : ""}
-            ${n.priority !== "normal" ? `<span class="doc-tag ${esc(n.priority)}">${PRIORITY[n.priority]}</span>` : ""}
-          </div>
+      <div class="d-note">
+        <div data-keep-next>
+          <div class="d-note-title">${esc(n.title)}</div>
+          <div class="d-note-meta"><span>${meta}</span>${n.priority !== "normal" ? `<span class="d-pill ${esc(n.priority)}">${PRIORITY[n.priority]}</span>` : ""}</div>
         </div>
-        ${n.body ? n.body.split(/\n{2,}/).map((p) => `<div class="doc-body avoid-break">${esc(p)}</div><div style="height:10px"></div>`).join("") : ""}
+        ${n.body ? `<div class="d-body">${esc(n.body)}</div>` : ""}
       </div>`;
   }
 
   function notesDocHTML(notes, profile = state.profile) {
     const single = notes.length === 1;
     const inner = `
-      ${docHeader(profile, single ? "ملاحظة عمل" : "ملاحظات العمل", single ? "" : `عدد الملاحظات: ${notes.length}`)}
-      ${notes.map(noteBlockHTML).join("")}
-      <div class="avoid-break">${docFooter(profile)}</div>`;
+      ${docHeader(profile)}
+      <div class="d-title-row" data-keep>
+        <div class="d-title">${single ? "ملاحظة عمل" : "ملاحظات العمل"}</div>
+        <div class="d-sub">${single ? "" : `${notes.length} ملاحظات · `}${esc(fmtDate(todayISO()))}</div>
+      </div>
+      ${notes.map(noteBlockHTML).join("")}`;
     return wrapDoc(inner, profile);
   }
 
@@ -599,22 +677,31 @@
   }
 
   // ---------- Preview & PDF ----------
-  function openPreview(html, filename) {
-    pendingDoc = { html, filename };
+  const DOC_W = 700;
+  function openPreview(html, filename, title, profile = state.profile) {
+    pendingDoc = { html, filename, title, footer: docFooterHTML(profile), blob: null };
     const stage = $("#preview-stage");
-    stage.innerHTML = `<div class="preview-frame"><div class="preview-scale">${html}</div></div>`;
-    $("#pdf-share").hidden = !(navigator.canShare && window.File && navigator.canShare({ files: [new File([""], "a.pdf", { type: "application/pdf" })] }));
+    stage.innerHTML = `<div class="preview-frame"><div class="preview-scale"><div class="preview-page">${html}${pendingDoc.footer}</div></div></div>`;
+    $("#pdf-share").hidden = !canShareFiles();
     $("#preview-dialog").showModal();
     fitPreview();
+    // Start building right away so the buttons respond instantly.
+    pendingDoc.promise = makePdf(pendingDoc).catch((e) => { console.error(e); return null; });
+  }
+  function canShareFiles() {
+    try {
+      return !!(navigator.canShare && navigator.canShare({ files: [new File([""], "a.pdf", { type: "application/pdf" })] }));
+    } catch { return false; }
   }
   function fitPreview() {
     const stage = $("#preview-stage");
     const frame = $(".preview-frame", stage);
     if (!frame) return;
     const inner = frame.firstElementChild;
-    const scale = Math.min(1, (stage.clientWidth - 32) / 718);
+    const full = DOC_W + 64;
+    const scale = Math.min(1, (stage.clientWidth - 24) / full);
     inner.style.transform = `scale(${scale})`;
-    frame.style.width = 718 * scale + "px";
+    frame.style.width = full * scale + "px";
     frame.style.height = inner.offsetHeight * scale + "px";
   }
   window.addEventListener("resize", fitPreview);
@@ -626,111 +713,57 @@
     } catch (e) { /* ignore */ }
   }
 
-  /* html2canvas draws text word-by-word onto a left-to-right canvas, which
-     breaks Arabic spacing and punctuation. To get a faithful render we give
-     every word its own element (so the browser lays out the gaps) and wrap
-     Arabic words in an RTL embedding so digits/punctuation keep their side. */
-  const AR = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
-  function prepareForCanvas(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes = [];
-    while (walker.nextNode()) if (walker.currentNode.nodeValue.trim()) nodes.push(walker.currentNode);
-    nodes.forEach((node) => {
-      const frag = document.createDocumentFragment();
-      node.nodeValue.split(/(\s+)/).forEach((part) => {
-        if (!part) return;
-        if (/^\s+$/.test(part)) return frag.appendChild(document.createTextNode(part));
-        const span = document.createElement("span");
-        span.textContent = AR.test(part) ? "‫" + part + "‬" : part;
-        frag.appendChild(span);
-      });
-      node.parentNode.replaceChild(frag, node);
-    });
+  async function makePdf(doc) {
+    if (doc.blob) return doc.blob;
+    doc.blob = await window.VectorPDF.render({ html: doc.html, footerHtml: doc.footer, title: doc.title });
+    return doc.blob;
   }
-
-  async function buildPdf(html) {
-    if (!window.html2pdf) throw new Error("PDF library not loaded");
-    await ensureFonts();
-    const host = document.createElement("div");
-    host.style.cssText = "position:fixed;top:0;left:-10000px;width:718px;";
-    host.innerHTML = html;
-    document.body.appendChild(host);
-    const el = host.firstElementChild;
-    prepareForCanvas(el);
-    // html2canvas mis-positions captures inside an RTL root; the document itself keeps its own RTL direction.
-    const rootDir = document.documentElement.dir;
-    document.documentElement.dir = "ltr";
+  async function getPdfFile() {
+    const doc = pendingDoc;
+    busy(true);
     try {
-      const worker = window.html2pdf().set({
-        margin: [10, 10, 14, 10],
-        image: { type: "jpeg", quality: 0.96 },
-        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", letterRendering: false, scrollX: 0, scrollY: 0, windowWidth: 718 },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
-        pagebreak: { mode: ["css"], avoid: [".avoid-break", "tr"] },
-      }).from(el).toPdf();
-      const pdf = await worker.get("pdf");
-      const total = pdf.internal.getNumberOfPages();
-      const a = accentOf(state.profile.accent);
-      for (let i = 1; i <= total; i++) {
-        pdf.setPage(i);
-        pdf.setFontSize(9);
-        pdf.setTextColor(120, 130, 140);
-        pdf.text(`${i} / ${total}`, 105, 290, { align: "center" });
-        pdf.setDrawColor(a.c);
-        pdf.setLineWidth(0.8);
-        pdf.line(95, 286, 115, 286);
-      }
-      return pdf.output("blob");
+      const blob = (await doc.promise) || (await makePdf(doc));
+      return new File([blob], doc.filename + ".pdf", { type: "application/pdf" });
     } finally {
-      document.documentElement.dir = rootDir;
-      host.remove();
+      busy(false);
     }
   }
 
   async function downloadPdf() {
     if (!pendingDoc) return;
-    busy(true);
     try {
-      const blob = await buildPdf(pendingDoc.html);
-      const url = URL.createObjectURL(blob);
+      const file = await getPdfFile();
+      const url = URL.createObjectURL(file);
       const a = document.createElement("a");
       a.href = url;
-      a.download = pendingDoc.filename + ".pdf";
+      a.download = file.name;
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      toast("تم تجهيز ملف PDF ✔");
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("تم حفظ ملف PDF ✔");
     } catch (e) {
       console.error(e);
-      toast("تعذّر إنشاء الملف، استخدم زر الطباعة واختر «حفظ كـ PDF»");
-    } finally {
-      busy(false);
+      toast("تعذّر إنشاء الملف، جرّب زر الطباعة واختر «حفظ كـ PDF»");
     }
   }
 
   async function sharePdf() {
     if (!pendingDoc) return;
-    busy(true);
     try {
-      const blob = await buildPdf(pendingDoc.html);
-      const file = new File([blob], pendingDoc.filename + ".pdf", { type: "application/pdf" });
-      busy(false);
-      await navigator.share({ files: [file], title: document.title });
+      const file = await getPdfFile();
+      await navigator.share({ files: [file], title: pendingDoc.title });
     } catch (e) {
       if (e.name !== "AbortError") {
         console.error(e);
-        toast("تعذّرت المشاركة، جرّب التحميل");
+        toast("تعذّرت المشاركة، جرّب زر الحفظ");
       }
-    } finally {
-      busy(false);
     }
   }
 
   function printDoc() {
     if (!pendingDoc) return;
-    const root = $("#print-root");
-    root.innerHTML = pendingDoc.html;
+    $("#print-root").innerHTML = pendingDoc.html + pendingDoc.footer;
     const prevTitle = document.title;
     document.title = pendingDoc.filename;
     ensureFonts().then(() => {
@@ -746,7 +779,10 @@
 
   // ---------- Backup ----------
   function exportBackup() {
-    const blob = new Blob([JSON.stringify({ app: "keep-workbook", version: 1, exportedAt: new Date().toISOString(), ...state }, null, 2)], { type: "application/json" });
+    const used = usedImageIds();
+    const imgs = {};
+    used.forEach((id) => { if (images.has(id)) imgs[id] = images.get(id); });
+    const blob = new Blob([JSON.stringify({ app: "keep-workbook", version: 2, exportedAt: new Date().toISOString(), ...state, images: imgs })], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -756,7 +792,7 @@
   }
   function importBackup(file) {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const data = JSON.parse(reader.result);
         if (!data || (!Array.isArray(data.notes) && !Array.isArray(data.requests))) throw new Error("bad file");
@@ -767,12 +803,16 @@
           notes: Array.isArray(data.notes) ? data.notes : [],
           requests: Array.isArray(data.requests) ? data.requests : [],
         };
+        for (const [id, src] of Object.entries(data.images || {})) {
+          if (typeof src === "string" && src.startsWith("data:image/")) await putImage(id, src);
+        }
         save();
         applyTheme();
         renderAll();
         renderProfile();
         toast("تم استرجاع النسخة الاحتياطية ✔");
       } catch (e) {
+        console.error(e);
         toast("الملف غير صالح");
       }
     };
@@ -826,7 +866,7 @@
       if (!n) return;
       requireProfileName();
       $("#note-dialog").close();
-      openPreview(notesDocHTML([n]), safeFilename(`note-${n.date}-${n.id.slice(-4)}`));
+      openPreview(notesDocHTML([n]), safeFilename(`note-${n.date}-${n.id.slice(-4)}`), n.title);
     });
     $('#note-form [data-action="delete"]').addEventListener("click", () => {
       if (!editingNoteId || !confirm("حذف هذه الملاحظة نهائياً؟")) return;
@@ -840,7 +880,7 @@
       const list = filteredNotes();
       if (!list.length) return toast("لا توجد ملاحظات للتصدير");
       requireProfileName();
-      openPreview(notesDocHTML(list), safeFilename(`work-notes-${todayISO()}`));
+      openPreview(notesDocHTML(list), safeFilename(`work-notes-${todayISO()}`), "ملاحظات العمل");
     });
 
     // requests
@@ -865,7 +905,10 @@
       const row = e.target.closest(".mat-item");
       if (!row) return;
       const i = +row.dataset.i;
-      if (e.target.closest("[data-remove]")) {
+      if (e.target.closest("[data-photo-remove]")) {
+        draftItems[i].imageId = "";
+        renderItems();
+      } else if (e.target.closest("[data-remove]")) {
         draftItems.splice(i, 1);
         if (!draftItems.length) draftItems.push(blankItem());
         renderItems();
@@ -874,6 +917,25 @@
         if (j < 0 || j >= draftItems.length) return;
         [draftItems[i], draftItems[j]] = [draftItems[j], draftItems[i]];
         renderItems();
+      }
+    });
+    $("#items-list").addEventListener("change", async (e) => {
+      if (!e.target.matches("[data-photo]")) return;
+      const row = e.target.closest(".mat-item");
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file || !row) return;
+      busy(true);
+      try {
+        const id = "img_" + uid();
+        await putImage(id, await resizeImage(file, 1200, "image/jpeg"));
+        draftItems[+row.dataset.i].imageId = id;
+        renderItems();
+      } catch (err) {
+        console.error(err);
+        toast("تعذّر حفظ الصورة");
+      } finally {
+        busy(false);
       }
     });
     $("#item-add").addEventListener("click", () => {
@@ -892,7 +954,7 @@
       if (!r) return;
       requireProfileName();
       $("#request-dialog").close();
-      openPreview(requestDocHTML(r), safeFilename(`materials-${r.number}`));
+      openPreview(requestDocHTML(r), safeFilename(`materials-${r.number}`), `طلب خامات ${r.number} — ${r.title}`);
     });
     $('#request-form [data-action="duplicate"]').addEventListener("click", () => {
       const r = state.requests.find((x) => x.id === editingRequestId);
@@ -906,6 +968,7 @@
       state.requests = state.requests.filter((x) => x.id !== editingRequestId);
       save();
       renderRequests();
+      gcImages();
       $("#request-dialog").close();
       toast("تم حذف الطلب");
     });
@@ -929,7 +992,8 @@
       toast("تم حفظ بياناتك ✔");
     });
     $("#profile-preview").addEventListener("click", () => {
-      openPreview(sampleDoc(readProfileForm()), "preview-sample");
+      const p = readProfileForm();
+      openPreview(sampleDoc(p), "preview-sample", "معاينة", p);
     });
     $("#logo-input").addEventListener("change", async (e) => {
       const file = e.target.files[0];
@@ -981,6 +1045,7 @@
   bind();
   applyTheme();
   renderAll();
+  loadImages().then(() => { renderRequests(); gcImages(); });
   if (!state.profile.name && !state.notes.length && !state.requests.length) {
     showView("profile");
     setTimeout(() => toast("ابدأ بإضافة اسمك وبياناتك عشان تظهر في ملفات PDF"), 400);
@@ -991,5 +1056,5 @@
   }
 
   // expose for testing
-  window.__keep = { get state() { return state; }, requestDocHTML, notesDocHTML, buildPdf };
+  window.__keep = { get state() { return state; }, images, requestDocHTML, notesDocHTML, docFooterHTML, putImage };
 })();

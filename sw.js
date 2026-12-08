@@ -1,19 +1,22 @@
 // Offline support: cache the app shell, serve cache-first, refresh in background.
-const CACHE = "keep-workbook-v1";
+const CACHE = "keep-workbook-v2";
 const ASSETS = [
   "./",
   "index.html",
   "css/style.css",
   "js/app.js",
-  "vendor/html2pdf.bundle.min.js",
+  "js/pdf.js",
+  "vendor/harfbuzz/index.mjs",
+  "vendor/harfbuzz/harfbuzz.js",
+  "vendor/harfbuzz/harfbuzz.wasm",
+  "fonts/Cairo-Regular.ttf",
+  "fonts/Cairo-SemiBold.ttf",
+  "fonts/Cairo-Bold.ttf",
+  "fonts/Cairo-ExtraBold.ttf",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",
-  ...[400, 600, 700, 800].flatMap((w) => [
-    `fonts/cairo-arabic-${w}-normal.woff2`,
-    `fonts/cairo-latin-${w}-normal.woff2`,
-  ]),
 ];
 
 self.addEventListener("install", (e) => {
