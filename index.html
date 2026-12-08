@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="دفتر الشغل: ملاحظات العمل وطلبات الخامات مع تصدير PDF باسمك وبياناتك">
+  <title>دفتر الشغل</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="appbar">
+    <div class="appbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12l4 4v12H4z"/><path d="M8 9h6M8 13h8M8 17h5"/></svg>
+        </span>
+        <div>
+          <h1>دفتر الشغل</h1>
+          <p id="greeting" class="muted small">ملاحظاتك وطلبات الخامات في مكان واحد</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- الملاحظات -->
+    <section id="view-notes" class="view active" aria-labelledby="tab-notes">
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="notes-search" type="search" placeholder="ابحث في الملاحظات…" autocomplete="off">
+        </div>
+        <button class="btn ghost" id="notes-export-all" title="تصدير الملاحظات الظاهرة في ملف PDF واحد">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+          PDF للكل
+        </button>
+      </div>
+      <div id="notes-filters" class="chips"></div>
+      <div id="notes-list" class="list"></div>
+    </section>
+
+    <!-- طلبات الخامات -->
+    <section id="view-requests" class="view" aria-labelledby="tab-requests">
+      <div class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="requests-search" type="search" placeholder="ابحث برقم الطلب أو المشروع أو الخامة…" autocomplete="off">
+        </div>
+      </div>
+      <div id="requests-filters" class="chips"></div>
+      <div id="requests-list" class="list"></div>
+    </section>
+
+    <!-- بياناتي -->
+    <section id="view-profile" class="view" aria-labelledby="tab-profile">
+      <form id="profile-form" class="card form" autocomplete="on">
+        <h2 class="card-title">بياناتي <span class="muted small">(تظهر في رأس كل ملف PDF)</span></h2>
+
+        <div class="logo-row">
+          <div id="logo-preview" class="logo-preview" aria-label="الشعار أو الصورة"></div>
+          <div class="logo-actions">
+            <label class="btn ghost">
+              اختيار شعار / صورة
+              <input type="file" id="logo-input" accept="image/*" hidden>
+            </label>
+            <button type="button" class="btn text danger" id="logo-remove">إزالة</button>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <label class="field"><span>الاسم *</span><input name="name" required placeholder="اسمك كما سيظهر في الملف"></label>
+          <label class="field"><span>المسمى الوظيفي</span><input name="title" placeholder="مثال: مهندس موقع"></label>
+          <label class="field"><span>الشركة / الجهة</span><input name="company" placeholder="اسم الشركة"></label>
+          <label class="field"><span>القسم / الموقع</span><input name="department" placeholder="مثال: قسم الصيانة"></label>
+          <label class="field"><span>الهاتف</span><input name="phone" type="tel" dir="ltr" placeholder="01xxxxxxxxx"></label>
+          <label class="field"><span>البريد الإلكتروني</span><input name="email" type="email" dir="ltr" placeholder="name@example.com"></label>
+        </div>
+        <label class="field"><span>العنوان</span><input name="address" placeholder="العنوان"></label>
+
+        <div class="subsection">
+          <div class="subsection-head">
+            <h3>بيانات إضافية</h3>
+            <button type="button" class="btn text" id="extra-add">+ إضافة حقل</button>
+          </div>
+          <p class="muted small">أضف أي بيانات تحبها تظهر في الملف، مثل: الرقم الوظيفي، رقم الترخيص، اسم المشروع…</p>
+          <div id="extra-list" class="extra-list"></div>
+        </div>
+
+        <div class="subsection">
+          <h3>شكل الملف</h3>
+          <div class="field">
+            <span>لون التصميم</span>
+            <div id="accent-picker" class="swatches" role="radiogroup" aria-label="لون التصميم"></div>
+          </div>
+          <label class="field"><span>ملاحظة أسفل الصفحة (اختياري)</span><input name="footerNote" placeholder="مثال: هذا المستند صادر من قسم الصيانة"></label>
+          <label class="check"><input type="checkbox" name="showSignature"> إظهار خانات التوقيع في طلبات الخامات</label>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn primary">حفظ البيانات</button>
+          <button type="button" class="btn ghost" id="profile-preview">معاينة شكل الملف</button>
+        </div>
+      </form>
+
+      <div class="card form">
+        <h2 class="card-title">نسخة احتياطية</h2>
+        <p class="muted small">كل بياناتك محفوظة على هذا الجهاز فقط. خذ نسخة احتياطية عشان تنقلها لجهاز تاني أو تحافظ عليها.</p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" id="backup-export">تنزيل نسخة احتياطية</button>
+          <label class="btn ghost">
+            استرجاع نسخة
+            <input type="file" id="backup-import" accept="application/json,.json" hidden>
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <button class="fab" id="fab" aria-label="إضافة جديد">
+    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <nav class="tabbar" role="tablist">
+    <button role="tab" id="tab-notes" data-view="notes" class="active" aria-selected="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12l4 4v12H4z"/><path d="M8 9h6M8 13h8M8 17h5"/></svg>
+      <span>الملاحظات</span>
+    </button>
+    <button role="tab" id="tab-requests" data-view="requests" aria-selected="false">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+      <span>طلبات الخامات</span>
+    </button>
+    <button role="tab" id="tab-profile" data-view="profile" aria-selected="false">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      <span>بياناتي</span>
+    </button>
+  </nav>
+
+  <!-- محرر الملاحظة -->
+  <dialog id="note-dialog" class="sheet">
+    <form id="note-form" method="dialog" class="sheet-body">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+        <h2 id="note-dialog-title">ملاحظة جديدة</h2>
+        <button type="submit" class="btn primary sm">حفظ</button>
+      </div>
+      <div class="sheet-content">
+        <label class="field"><span>العنوان *</span><input name="title" required placeholder="عنوان الملاحظة"></label>
+        <div class="grid3">
+          <label class="field"><span>التاريخ</span><input name="date" type="date"></label>
+          <label class="field"><span>التصنيف</span><input name="category" list="categories-list" placeholder="مثال: موقع، اجتماع…"></label>
+          <label class="field"><span>الأهمية</span>
+            <select name="priority">
+              <option value="normal">عادية</option>
+              <option value="high">مهمة</option>
+              <option value="urgent">عاجلة</option>
+            </select>
+          </label>
+        </div>
+        <label class="field grow"><span>الملاحظة</span><textarea name="body" rows="12" placeholder="اكتب ملاحظتك هنا…"></textarea></label>
+        <label class="check"><input type="checkbox" name="pinned"> تثبيت في أعلى القائمة</label>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="btn ghost" data-action="pdf">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+          حفظ وتصدير PDF
+        </button>
+        <button type="button" class="btn text danger" data-action="delete">حذف</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- محرر طلب الخامات -->
+  <dialog id="request-dialog" class="sheet">
+    <form id="request-form" method="dialog" class="sheet-body">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+        <h2 id="request-dialog-title">طلب خامات جديد</h2>
+        <button type="submit" class="btn primary sm">حفظ</button>
+      </div>
+      <div class="sheet-content">
+        <div class="grid2">
+          <label class="field"><span>رقم الطلب</span><input name="number" dir="ltr"></label>
+          <label class="field"><span>الحالة</span>
+            <select name="status">
+              <option value="draft">مسودة</option>
+              <option value="sent">تم الإرسال</option>
+              <option value="approved">معتمد</option>
+              <option value="received">تم الاستلام</option>
+            </select>
+          </label>
+          <label class="field"><span>المشروع / الغرض *</span><input name="title" required placeholder="مثال: تشطيب الدور الثالث"></label>
+          <label class="field"><span>موجّه إلى</span><input name="to" list="recipients-list" placeholder="مثال: إدارة المشتريات / المخزن"></label>
+          <label class="field"><span>تاريخ الطلب</span><input name="date" type="date"></label>
+          <label class="field"><span>مطلوب قبل</span><input name="neededBy" type="date"></label>
+        </div>
+
+        <div class="subsection">
+          <div class="subsection-head">
+            <h3>الخامات المطلوبة <span id="items-count" class="badge"></span></h3>
+          </div>
+          <div id="items-list" class="items-list"></div>
+          <button type="button" class="btn dashed" id="item-add">+ إضافة خامة</button>
+        </div>
+
+        <label class="field"><span>ملاحظات على الطلب</span><textarea name="notes" rows="3" placeholder="أي تفاصيل إضافية عن الطلب…"></textarea></label>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="btn ghost" data-action="pdf">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+          حفظ وتصدير PDF
+        </button>
+        <button type="button" class="btn text" data-action="duplicate">نسخ الطلب</button>
+        <button type="button" class="btn text danger" data-action="delete">حذف</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- معاينة PDF -->
+  <dialog id="preview-dialog" class="sheet wide">
+    <div class="sheet-body">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+        <h2>معاينة الملف</h2>
+        <span></span>
+      </div>
+      <div class="preview-stage" id="preview-stage"></div>
+      <div class="sheet-foot">
+        <button type="button" class="btn primary" id="pdf-download">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
+          تحميل PDF
+        </button>
+        <button type="button" class="btn ghost" id="pdf-share" hidden>مشاركة</button>
+        <button type="button" class="btn ghost" id="pdf-print">طباعة</button>
+      </div>
+    </div>
+  </dialog>
+
+  <datalist id="categories-list"></datalist>
+  <datalist id="recipients-list"></datalist>
+  <datalist id="materials-list"></datalist>
+  <datalist id="units-list"></datalist>
+
+  <div id="print-root" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="busy" class="busy" hidden><div class="spinner"></div><p>جاري تجهيز الملف…</p></div>
+
+  <script src="vendor/html2pdf.bundle.min.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
