@@ -5,15 +5,18 @@
 
   // ---------- Constants ----------
   const STORE_KEY = "keep.workbook.v1";
+  // c = main colour, soft = light tint, deep = dark shade for the PDF header band.
   const ACCENTS = [
-    { c: "#0f766e", soft: "#e6f4f2", name: "أخضر مزرق" },
-    { c: "#1e3a8a", soft: "#e8edfa", name: "كحلي" },
-    { c: "#9f1239", soft: "#fbe9ee", name: "عنابي" },
-    { c: "#b45309", soft: "#fdf1e3", name: "برتقالي محروق" },
-    { c: "#334155", soft: "#edf0f4", name: "رمادي داكن" },
-    { c: "#6d28d9", soft: "#f0eafc", name: "بنفسجي" },
-    { c: "#15803d", soft: "#e7f6ec", name: "أخضر" },
+    { c: "#a07c3b", soft: "#f6efe2", deep: "#17171a", name: "أسود وذهبي", swatch: "linear-gradient(135deg,#17171a 50%,#b8955a 50%)" },
+    { c: "#1e3a8a", soft: "#e8edfa", deep: "#101a38", name: "كحلي" },
+    { c: "#0f766e", soft: "#e6f4f2", deep: "#0a3431", name: "أخضر مزرق" },
+    { c: "#9f1239", soft: "#fbe9ee", deep: "#3a0918", name: "عنابي" },
+    { c: "#334155", soft: "#edf0f4", deep: "#181d25", name: "رمادي داكن" },
+    { c: "#6d28d9", soft: "#f0eafc", deep: "#221145", name: "بنفسجي" },
+    { c: "#15803d", soft: "#e7f6ec", deep: "#0c2e1c", name: "أخضر" },
+    { c: "#b45309", soft: "#fdf1e3", deep: "#35200d", name: "برتقالي محروق" },
   ];
+  const GOLD = "#b8955a";
   const PRIORITY = { normal: "عادية", high: "مهمة", urgent: "عاجلة" };
   const STATUS = { draft: "مسودة", sent: "تم الإرسال", approved: "معتمد", received: "تم الاستلام" };
   const DEFAULT_UNITS = ["قطعة", "متر", "متر مربع", "متر مكعب", "كيلو", "طن", "لتر", "شيكارة", "علبة", "كرتونة", "لفة", "لوح", "عبوة", "جالون", "طقم"];
@@ -512,7 +515,7 @@
   function renderSwatches(selected) {
     draftAccent = selected || ACCENTS[0].c;
     $("#accent-picker").innerHTML = ACCENTS.map((a) =>
-      `<button type="button" class="swatch" role="radio" aria-checked="${a.c === draftAccent}" aria-label="${a.name}" title="${a.name}" data-c="${a.c}" style="background:${a.c}"></button>`
+      `<button type="button" class="swatch" role="radio" aria-checked="${a.c === draftAccent}" aria-label="${a.name}" title="${a.name}" data-c="${a.c}" style="background:${a.swatch || a.c}"></button>`
     ).join("");
   }
   function readProfileForm() {
@@ -571,15 +574,35 @@
 
   function docHeader(p) {
     const role = [shows(p, "title") && p.title, shows(p, "company") && p.company].filter(Boolean).join(" · ");
+    const initial = ((p.name || "").trim().charAt(0) || "✦").toUpperCase();
+    const mark = shows(p, "logo") && p.logo
+      ? `<div class="x-logo"><img src="${p.logo}" alt=""></div>`
+      : `<div class="x-mono">${esc(initial)}</div>`;
     return `
-      <div class="d-head">
-        <div class="d-who">
-          <div class="d-name">${esc(p.name || "اسمك هنا")}</div>
-          ${role ? `<div class="d-role">${esc(role)}</div>` : ""}
+      <div class="x-head">
+        <div class="x-who">
+          <div class="x-name">${esc(p.name || "اسمك هنا")}</div>
+          ${role ? `<div class="x-role">${esc(role)}</div>` : ""}
+          <div class="x-goldbar"></div>
         </div>
-        ${shows(p, "logo") && p.logo ? `<img class="d-logo" src="${p.logo}" alt="">` : ""}
-      </div>
-      <div class="d-rule"><div class="a"></div><div class="b"></div></div>`;
+        ${mark}
+      </div>`;
+  }
+
+  function docTitle(title, meta) {
+    return `
+      <div class="x-titlebar" data-keep>
+        <div>
+          <div class="x-title">${esc(title)}</div>
+          <div class="x-title-line"></div>
+        </div>
+        <div class="x-meta">${meta.map(([l, v, ltr]) => `<div><div class="l">${esc(l)}</div><div class="v">${ltr ? `<bdi>${esc(v)}</bdi>` : esc(v)}</div></div>`).join("")}</div>
+      </div>`;
+  }
+
+  function themeVars(profile) {
+    const a = accentOf(profile.accent);
+    return `--c:${a.c};--c-soft:${a.soft};--deep:${a.deep};--gold:${GOLD}`;
   }
 
   // Footer is drawn at the bottom of every PDF page.
@@ -591,76 +614,104 @@
       shows(p, "address") && p.address ? `<span>${esc(p.address)}</span>` : "",
       ...(shows(p, "extra") ? (p.extra || []).filter((e) => e.value).map((e) => `<span>${e.label ? esc(e.label) + ": " : ""}${esc(e.value)}</span>`) : []),
     ].filter(Boolean);
-    const right = contact.length ? contact.join("") : `<span>${esc(p.name)}</span>`;
-    return `<div class="d-foot"><div class="contact">${right}</div><div>${esc(p.footerNote || "")}</div></div>`;
+    return `<div class="x-foot" style="${themeVars(p)}">
+      <div class="contact">${contact.join("")}</div>
+      <div class="x-brand">${esc(p.footerNote || p.name || "")}</div>
+    </div>`;
   }
 
   function wrapDoc(inner, profile) {
-    const a = accentOf(profile.accent);
-    return `<div class="doc" style="--c:${a.c};--c-soft:${a.soft}">${inner}</div>`;
+    return `<div class="doc" style="${themeVars(profile)}">${inner}</div>`;
+  }
+
+  const num2 = (i) => String(i + 1).padStart(2, "0");
+  const qtyHTML = (it) => `<span class="n">${esc(fmtQty(it.qty)) || "—"}</span>${it.unit ? ` <span class="u">${esc(it.unit)}</span>` : ""}`;
+
+  // Without photos: an elegant numbered list.
+  function itemsListHTML(items) {
+    return `
+      <div class="x-list-head" data-keep-next><div class="c-n">#</div><div class="c-d">الخامة والتوصيف</div><div class="c-q">الكمية</div></div>
+      <div class="x-list">${items.map((it, i) => `
+        <div class="x-row" data-keep>
+          <div class="x-num">${num2(i)}</div>
+          <div class="x-desc">
+            <div class="x-iname">${esc(it.name)}</div>
+            ${it.spec ? `<div class="x-spec">${esc(it.spec)}</div>` : ""}
+          </div>
+          <div class="x-qty"><div class="x-qpill">${qtyHTML(it)}</div></div>
+        </div>`).join("")}
+      </div>`;
+  }
+
+  // With photos: a two-column gallery of cards, photo on top.
+  function itemsGridHTML(items) {
+    const cards = items.map((it, i) => {
+      const img = it.imageId && images.get(it.imageId);
+      return `
+        <div class="x-card">
+          ${img ? `<img class="x-ph" src="${img}" alt="">` : `<div class="x-ph x-ph-empty"><div class="big">${num2(i)}</div><div class="small">بدون صورة</div></div>`}
+          ${img ? `<div class="x-badge">${num2(i)}</div>` : ""}
+          <div class="x-body">
+            <div class="x-iname">${esc(it.name)}</div>
+            ${it.spec ? `<div class="x-spec">${esc(it.spec)}</div>` : ""}
+            <div class="x-grow"></div>
+            <div class="x-card-foot"><span class="l">الكمية</span><span class="x-qchip">${qtyHTML(it)}</span></div>
+          </div>
+        </div>`;
+    });
+    const rows = [];
+    for (let i = 0; i < cards.length; i += 2) {
+      rows.push(`<div class="x-grid-row" data-keep>${cards[i]}${cards[i + 1] || '<div class="x-card-spacer"></div>'}</div>`);
+    }
+    return `<div class="x-grid">${rows.join("")}</div>`;
   }
 
   function requestDocHTML(r, profile = state.profile) {
     const items = r.items || [];
+    const withPhotos = items.some((it) => it.imageId && images.get(it.imageId));
     const facts = [
       ["المشروع", r.title],
       r.neededBy ? ["مطلوب قبل", fmtDate(r.neededBy)] : null,
-      r.to ? ["إلى", r.to] : null,
+      r.to ? ["مقدَّم إلى", r.to] : null,
     ].filter(Boolean);
-    const rows = items.map((it, i) => {
-      const img = it.imageId && images.get(it.imageId);
-      return `
-      <div class="d-item" data-keep>
-        <div class="d-idx">${i + 1}</div>
-        ${img ? `<img class="d-photo" src="${img}" alt="">` : ""}
-        <div class="d-main">
-          <div class="d-iname">${esc(it.name)}</div>
-          ${it.spec ? `<div class="d-spec">${esc(it.spec)}</div>` : ""}
-        </div>
-        <div class="d-qty">
-          <div class="n">${esc(fmtQty(it.qty)) || "—"}</div>
-          ${it.unit ? `<div class="u">${esc(it.unit)}</div>` : ""}
-        </div>
-      </div>`;
-    }).join("");
     const inner = `
       ${docHeader(profile)}
-      <div class="d-title-row" data-keep>
-        <div class="d-title">طلب خامات</div>
-        <div class="d-sub"><bdi>${esc(r.number)}</bdi> · ${esc(fmtDate(r.date))}</div>
-      </div>
-      <div class="d-facts" data-keep-next>${facts.map(([l, v]) => `<div class="d-fact"><b>${esc(l)}:</b> ${esc(v)}</div>`).join("")}</div>
-      <div class="d-items">${rows}</div>
-      <div class="d-count">عدد البنود: ${items.length}</div>
-      ${r.notes ? `<div class="d-section"><div class="d-label" data-keep-next>ملاحظات</div><div class="d-text">${esc(r.notes)}</div></div>` : ""}
+      ${docTitle("طلب خامات", [["رقم الطلب", r.number, true], ["التاريخ", fmtDate(r.date)]])}
+      <div class="x-facts" data-keep>${facts.map(([l, v]) => `<div class="x-fact"><div class="l">${esc(l)}</div><div class="v">${esc(v)}</div></div>`).join("")}</div>
+      <div class="x-sec" data-keep-next><div class="t">الخامات المطلوبة</div><div class="rule"></div><div class="count">${items.length} ${items.length === 1 ? "بند" : items.length <= 10 && items.length > 2 ? "بنود" : "بند"}</div></div>
+      ${withPhotos ? itemsGridHTML(items) : itemsListHTML(items)}
+      ${r.notes ? `<div class="x-notebox" data-keep><div class="bar"></div><div class="in"><div class="x-label">ملاحظات</div><div class="x-text">${esc(r.notes)}</div></div></div>` : ""}
       ${profile.showSignature !== false ? `
-      <div class="d-sign" data-keep>
-        <div class="s"><div class="l">مقدم الطلب</div><div class="n">${esc(profile.name)}</div><div class="line"></div></div>
+      <div class="x-sign" data-keep>
+        <div class="s"><div class="l">مقدم الطلب</div><div class="n">${esc(profile.name)}</div><div class="line"></div><div class="hint">التوقيع</div></div>
       </div>` : ""}`;
     return wrapDoc(inner, profile);
   }
 
+  const dayFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric" });
+  const monthYearFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { month: "long", year: "numeric" });
   function noteBlockHTML(n) {
-    const meta = [fmtDate(n.date), n.category].filter(Boolean).map(esc).join(" · ");
+    const d = new Date((n.date || todayISO()) + "T00:00:00");
     return `
-      <div class="d-note">
-        <div data-keep-next>
-          <div class="d-note-title">${esc(n.title)}</div>
-          <div class="d-note-meta"><span>${meta}</span>${n.priority !== "normal" ? `<span class="d-pill ${esc(n.priority)}">${PRIORITY[n.priority]}</span>` : ""}</div>
+      <div class="x-note">
+        <div class="x-ndate" data-keep><div class="d">${dayFmt.format(d)}</div><div class="m">${esc(monthYearFmt.format(d))}</div></div>
+        <div class="x-ncontent">
+          <div data-keep-next>
+            <div class="x-ntitle">${esc(n.title)}</div>
+            ${n.category || n.priority !== "normal" ? `<div class="x-ntags">${n.category ? `<span class="x-tag">${esc(n.category)}</span>` : ""}${n.priority !== "normal" ? `<span class="x-tag ${esc(n.priority)}">${PRIORITY[n.priority]}</span>` : ""}</div>` : ""}
+          </div>
+          ${n.body ? `<div class="x-nbody">${esc(n.body)}</div>` : ""}
         </div>
-        ${n.body ? `<div class="d-body">${esc(n.body)}</div>` : ""}
       </div>`;
   }
 
   function notesDocHTML(notes, profile = state.profile) {
     const single = notes.length === 1;
+    const meta = single ? [["التاريخ", fmtDate(notes[0].date)]] : [["عدد الملاحظات", String(notes.length)], ["تاريخ الإصدار", fmtDate(todayISO())]];
     const inner = `
       ${docHeader(profile)}
-      <div class="d-title-row" data-keep>
-        <div class="d-title">${single ? "ملاحظة عمل" : "ملاحظات العمل"}</div>
-        <div class="d-sub">${single ? "" : `${notes.length} ملاحظات · `}${esc(fmtDate(todayISO()))}</div>
-      </div>
-      ${notes.map(noteBlockHTML).join("")}`;
+      ${docTitle(single ? "ملاحظة عمل" : "ملاحظات العمل", meta)}
+      <div class="x-notes">${notes.map(noteBlockHTML).join("")}</div>`;
     return wrapDoc(inner, profile);
   }
 
@@ -679,9 +730,10 @@
   // ---------- Preview & PDF ----------
   const DOC_W = 700;
   function openPreview(html, filename, title, profile = state.profile) {
-    pendingDoc = { html, filename, title, footer: docFooterHTML(profile), blob: null };
+    const a = accentOf(profile.accent);
+    pendingDoc = { html, filename, title, footer: docFooterHTML(profile), decor: { band: a.deep, line: GOLD }, blob: null };
     const stage = $("#preview-stage");
-    stage.innerHTML = `<div class="preview-frame"><div class="preview-scale"><div class="preview-page">${html}${pendingDoc.footer}</div></div></div>`;
+    stage.innerHTML = `<div class="preview-frame"><div class="preview-scale"><div class="preview-page" style="border-top:7px solid ${a.deep};box-shadow:inset 0 2px 0 ${GOLD},0 6px 24px rgba(0,0,0,.18)">${html}${pendingDoc.footer}</div></div></div>`;
     $("#pdf-share").hidden = !canShareFiles();
     $("#preview-dialog").showModal();
     fitPreview();
@@ -715,7 +767,7 @@
 
   async function makePdf(doc) {
     if (doc.blob) return doc.blob;
-    doc.blob = await window.VectorPDF.render({ html: doc.html, footerHtml: doc.footer, title: doc.title });
+    doc.blob = await window.VectorPDF.render({ html: doc.html, footerHtml: doc.footer, title: doc.title, decor: doc.decor });
     return doc.blob;
   }
   async function getPdfFile() {

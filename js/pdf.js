@@ -400,7 +400,15 @@
   }
 
   // ------------------------------------------------------------- renderer
-  async function render({ html, footerHtml, title }) {
+  function hexColor(h) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(h || "");
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return { r: (n >> 16) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255, a: 1 };
+  }
+
+  // decor: { band, line } — full-width colour band (+ thin line under it) at the top of every page.
+  async function render({ html, footerHtml, title, decor }) {
     await init();
 
     const host = document.createElement("div");
@@ -545,17 +553,21 @@
         const pg = pages[i];
         const ox = SIDE, oy = PAGE_H - TOP + pg.top * PX;
         const clipH = (pg.bottom - pg.top) * PX;
-        const content = [
+        const content = [];
+        const band = hexColor(decor && decor.band), line = hexColor(decor && decor.line);
+        if (band) content.push("q", fillOp(band), `0 ${f2(PAGE_H - 7)} ${f2(PAGE_W)} 7 re f`, "Q");
+        if (line) content.push("q", fillOp(line), `0 ${f2(PAGE_H - 8.6)} ${f2(PAGE_W)} 1.6 re f`, "Q");
+        content.push(
           "q", `${f2(SIDE - 4)} ${f2(PAGE_H - TOP - clipH - 1)} ${f2(DOC_WIDTH_PX * PX + 8)} ${f2(clipH + 6)} re W n`,
           ...(await draw(main.ops, ox, oy, (op) => op.y < pg.bottom && op.y + op.h > pg.top)),
           "Q",
-        ];
+        );
         if (footer.ops.length) {
           const fy = BOTTOM - 16 + footer.height * PX; // footer sits in the bottom margin
           content.push(...(await draw(footer.ops, SIDE, fy)));
         }
         if (pages.length > 1) {
-          content.push(...(await drawLabel(`${i + 1} / ${pages.length}`, PAGE_W / 2, 20, 10, "600", { r: 0.55, g: 0.6, b: 0.65, a: 1 })));
+          content.push(...(await drawLabel(`${i + 1} / ${pages.length}`, PAGE_W / 2, 20, 10, "700", hexColor((decor && decor.line) || "#8a95a1"))));
         }
         const cRef = await W.stream("", content.join("\n"));
         pageRefs.push(W.add(`<< /Type /Page /Parent ${pagesRef} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources ${resources} 0 R /Contents ${cRef} 0 R >>`));
