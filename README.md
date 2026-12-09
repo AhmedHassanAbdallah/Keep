@@ -39,3 +39,29 @@ python3 -m http.server 8000
 | `vendor/harfbuzz/` | HarfBuzz (MIT) لتشكيل الحروف العربية بشكل صحيح |
 | `fonts/` | خط Cairo العربي (SIL OFL) بصيغة TTF، نفس الملفات بتستخدم في الواجهة وفي الـ PDF |
 | `sw.js`, `manifest.webmanifest`, `icons/` | دعم التثبيت والعمل بدون إنترنت |
+
+## تطبيق أندرويد (APK)
+
+مشروع أندرويد في مجلد `android/`: بيغلّف نفس ملفات التطبيق جوه WebView (من غير إنترنت)، ويضيف مميزات أصلية:
+حفظ الـ PDF في التنزيلات (`Download/Keep`)، المشاركة من قائمة أندرويد، الطباعة من خدمة الطباعة في أندرويد،
+الكاميرا أو المعرض لصور الخامات، وزرار الرجوع بيقفل النافذة المفتوحة.
+
+البناء (محتاج JDK 17+ و Android SDK 35):
+
+```bash
+cd android
+echo "sdk.dir=/path/to/android-sdk" > local.properties
+./gradlew assembleRelease   # الناتج: app/build/outputs/apk/release/app-release.apk
+```
+
+التوقيع: ملف `android/keystore.properties` (مش متضاف للمستودع) بيشاور على مفتاح التوقيع:
+
+```
+storeFile=keep-release.jks
+storePassword=...
+keyAlias=keep
+keyPassword=...
+```
+
+لازم تستخدم **نفس المفتاح** في كل تحديث، وإلا أندرويد هيرفض يثبّت التحديث فوق النسخة القديمة.
+لو الملف مش موجود، البناء بيطلع APK من غير توقيع.

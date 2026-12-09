@@ -1,0 +1,65 @@
+plugins {
+    id "com.android.application"
+}
+
+// The web app (repository root) is bundled into the APK as assets/www.
+def webRoot = rootProject.file("..")
+def webAssets = layout.buildDirectory.dir("generated/webAssets")
+tasks.register("copyWebAssets", Sync) {
+    from(webRoot) {
+        include "index.html", "manifest.webmanifest"
+        include "css/**", "js/**", "vendor/**", "fonts/**", "icons/**"
+    }
+    into webAssets.map { it.dir("www") }
+}
+
+// Release signing comes from android/keystore.properties (not committed).
+def keystoreProps = new Properties()
+def keystoreFile = rootProject.file("keystore.properties")
+if (keystoreFile.exists()) keystoreFile.withInputStream { keystoreProps.load(it) }
+
+android {
+    namespace "com.keep.workbook"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.keep.workbook"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        if (keystoreFile.exists()) {
+            release {
+                storeFile rootProject.file(keystoreProps["storeFile"])
+                storePassword keystoreProps["storePassword"]
+                keyAlias keystoreProps["keyAlias"]
+                keyPassword keystoreProps["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystoreFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDirs += webAssets
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named("preBuild") { dependsOn "copyWebAssets" }
+
+dependencies {
+    implementation "androidx.core:core:1.13.1"
+}

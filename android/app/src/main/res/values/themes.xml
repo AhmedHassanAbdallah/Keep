@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#a07c3b</item>
+        <item name="android:navigationBarColor">#ffffff</item>
+        <item name="android:windowBackground">@color/splash</item>
+        <!-- Keep system bars outside the web page (Android 15 would otherwise draw the page under them). -->
+        <item name="android:windowOptOutEdgeToEdgeEnforcement" tools:targetApi="35">true</item>
+    </style>
+</resources>

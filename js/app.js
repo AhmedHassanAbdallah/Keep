@@ -178,6 +178,7 @@
     document.documentElement.style.setProperty("--accent", a.c);
     document.documentElement.style.setProperty("--accent-soft", a.soft);
     $('meta[name="theme-color"]').setAttribute("content", a.c);
+    if (window.AndroidBridge) window.AndroidBridge.setThemeColor(a.c);
     const name = state.profile.name.trim();
     $("#greeting").textContent = name ? `أهلاً ${name.split(/\s+/)[0]} 👋` : "ملاحظاتك وطلبات الخامات في مكان واحد";
   }
@@ -740,7 +741,36 @@
     // Start building right away so the buttons respond instantly.
     pendingDoc.promise = makePdf(pendingDoc).catch((e) => { console.error(e); return null; });
   }
+  // Inside the Android app the page talks to native code through this bridge.
+  const NATIVE = window.AndroidBridge || null;
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(",")[1] || "");
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(blob);
+    });
+  }
+  // Save a file: Downloads/Keep in the Android app, a normal download in the browser.
+  async function saveBlob(blob, name, mime) {
+    if (NATIVE) {
+      const res = NATIVE.saveFile(name, mime, await blobToBase64(blob));
+      if (res !== "ok" && res !== "share") throw new Error(res);
+      return res;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return "ok";
+  }
+
   function canShareFiles() {
+    if (NATIVE) return true;
     try {
       return !!(navigator.canShare && navigator.canShare({ files: [new File([""], "a.pdf", { type: "application/pdf" })] }));
     } catch { return false; }
@@ -785,15 +815,8 @@
     if (!pendingDoc) return;
     try {
       const file = await getPdfFile();
-      const url = URL.createObjectURL(file);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = file.name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      toast("تم حفظ ملف PDF ✔");
+      const res = await saveBlob(file, file.name, "application/pdf");
+      if (res === "ok") toast(NATIVE ? "تم الحفظ في التنزيلات ← مجلد Keep ✔" : "تم حفظ ملف PDF ✔");
     } catch (e) {
       console.error(e);
       toast("تعذّر إنشاء الملف، جرّب زر الطباعة واختر «حفظ كـ PDF»");
@@ -804,6 +827,11 @@
     if (!pendingDoc) return;
     try {
       const file = await getPdfFile();
+      if (NATIVE) {
+        const res = NATIVE.shareFile(file.name, "application/pdf", await blobToBase64(file));
+        if (res !== "ok") throw new Error(res);
+        return;
+      }
       await navigator.share({ files: [file], title: pendingDoc.title });
     } catch (e) {
       if (e.name !== "AbortError") {
@@ -813,8 +841,20 @@
     }
   }
 
-  function printDoc() {
+  async function printDoc() {
     if (!pendingDoc) return;
+    if (NATIVE) {
+      // Android prints the vector PDF itself through the system print service.
+      try {
+        const file = await getPdfFile();
+        const res = NATIVE.printPdf(file.name, await blobToBase64(file));
+        if (res !== "ok") throw new Error(res);
+      } catch (e) {
+        console.error(e);
+        toast("تعذّرت الطباعة");
+      }
+      return;
+    }
     $("#print-root").innerHTML = pendingDoc.html + pendingDoc.footer;
     const prevTitle = document.title;
     document.title = pendingDoc.filename;
@@ -835,12 +875,9 @@
     const imgs = {};
     used.forEach((id) => { if (images.has(id)) imgs[id] = images.get(id); });
     const blob = new Blob([JSON.stringify({ app: "keep-workbook", version: 2, exportedAt: new Date().toISOString(), ...state, images: imgs })], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `keep-backup-${todayISO()}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    saveBlob(blob, `keep-backup-${todayISO()}.json`, "application/json")
+      .then((res) => { if (res === "ok") toast(NATIVE ? "تم حفظ النسخة في التنزيلات ← مجلد Keep ✔" : "تم تنزيل النسخة الاحتياطية ✔"); })
+      .catch((e) => { console.error(e); toast("تعذّر حفظ النسخة الاحتياطية"); });
   }
   function importBackup(file) {
     const reader = new FileReader();
@@ -1103,7 +1140,16 @@
     setTimeout(() => toast("ابدأ بإضافة اسمك وبياناتك عشان تظهر في ملفات PDF"), 400);
   }
 
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  // Android back button: close the top-most open sheet; report whether anything was closed.
+  window.__keepBack = () => {
+    const open = $$("dialog[open]");
+    if (!open.length) return false;
+    open[open.length - 1].close();
+    return true;
+  };
+
+  // The Android app bundles its files, so it doesn't need the offline service worker.
+  if (!window.AndroidBridge && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 
