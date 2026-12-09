@@ -893,7 +893,7 @@
   function ownerAuthStep() {
     let mode = "signup";
     const d = sheet("st-setup", {
-      title: "تجهيز المخزن (٢ من ٣)",
+      title: BAKED ? "تجهيز المخزن (١ من ٢)" : "تجهيز المخزن (٢ من ٣)",
       body: `
         <form id="st-auth-form" class="st-steps" autocomplete="on">
           <p>اعمل حساب صاحب الورشة. بيه تقدر تدخل من أي موبايل وتدير المخزن.</p>
@@ -945,7 +945,7 @@
   }
   function ownerWorkshopStep() {
     const d = sheet("st-setup", {
-      title: "تجهيز المخزن (٣ من ٣)",
+      title: BAKED ? "تجهيز المخزن (٢ من ٢)" : "تجهيز المخزن (٣ من ٣)",
       body: `
         <form id="st-ws-new" class="st-steps">
           <label class="field"><span>اسم الورشة</span><input name="ws" required maxlength="80" placeholder="مثال: ورشة النجارة — المصنع"></label>
