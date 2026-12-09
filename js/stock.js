@@ -901,12 +901,16 @@
     const key = "keep.stock.gcid." + c.projectId;
     const cached = localStorage.getItem(key);
     if (cached) return cached;
-    const r = await fetch(`https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=${encodeURIComponent(c.apiKey)}`);
+    // Ask Firebase to start a Google sign-in; the URL it returns carries the client id.
+    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=${encodeURIComponent(c.apiKey)}`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ providerId: "google.com", continueUri: "http://localhost/" }),
+    });
     const j = await r.json();
-    const g = (j.idpConfig || []).find((x) => x.provider === "GOOGLE" && x.enabled);
-    if (!g?.clientId) throw { code: "google/disabled" };
-    localStorage.setItem(key, g.clientId);
-    return g.clientId;
+    const id = j.authUri ? new URL(j.authUri).searchParams.get("client_id") : "";
+    if (!id) throw { code: String(j.error?.message || "").includes("OPERATION_NOT_ALLOWED") ? "google/disabled" : "google/" + (j.error?.message || "failed") };
+    localStorage.setItem(key, id);
+    return id;
   }
 
   async function signInGoogle() {
