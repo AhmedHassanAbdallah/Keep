@@ -33,7 +33,22 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.CustomCredential;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialCancellationException;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.exceptions.NoCredentialException;
+
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -302,6 +317,48 @@ public class MainActivity extends Activity {
             }
         }
 
+        /**
+         * Signs in with a Google account on the phone and returns the Google ID token to the page
+         * through window.__keepGoogle(token, error). The page exchanges it with Firebase.
+         */
+        @JavascriptInterface
+        public void googleSignIn(String webClientId) {
+            runOnUiThread(() -> {
+                GetSignInWithGoogleOption option = new GetSignInWithGoogleOption.Builder(webClientId).build();
+                GetCredentialRequest request = new GetCredentialRequest.Builder().addCredentialOption(option).build();
+                CredentialManager.create(MainActivity.this).getCredentialAsync(MainActivity.this, request,
+                        new CancellationSignal(), ContextCompat.getMainExecutor(MainActivity.this),
+                        new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                            @Override
+                            public void onResult(GetCredentialResponse result) {
+                                Credential c = result.getCredential();
+                                if (c instanceof CustomCredential
+                                        && GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL.equals(c.getType())) {
+                                    try {
+                                        googleResult(GoogleIdTokenCredential.createFrom(c.getData()).getIdToken(), null);
+                                    } catch (Exception e) {
+                                        googleResult(null, "failed");
+                                    }
+                                } else {
+                                    googleResult(null, "failed");
+                                }
+                            }
+
+                            @Override
+                            public void onError(GetCredentialException e) {
+                                String code;
+                                if (e instanceof GetCredentialCancellationException) code = "cancel";
+                                else if (e instanceof NoCredentialException) code = "none";
+                                else {
+                                    String m = String.valueOf(e.getMessage());
+                                    code = m.contains("10:") || m.contains("28444") || m.contains("DEVELOPER_ERROR") ? "config" : e.getClass().getSimpleName();
+                                }
+                                googleResult(null, code);
+                            }
+                        });
+            });
+        }
+
         /** Shares plain text (the workshop invite) through the share sheet. */
         @JavascriptInterface
         public void shareText(String text) {
@@ -346,6 +403,12 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) { }
             });
         }
+    }
+
+    private void googleResult(String token, String error) {
+        String js = "window.__keepGoogle && window.__keepGoogle(" + (token == null ? "null" : JSONObject.quote(token))
+                + "," + (error == null ? "null" : JSONObject.quote(error)) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
     private void share(File f, String mime) {

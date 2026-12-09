@@ -25,9 +25,9 @@ service cloud.firestore {
     match /workshops/{wid} {
       allow get: if isMember(wid);
       allow list: if false;
-      // Only a real (email) account can own a workshop.
+      // Only a real account (email or Google) can own a workshop.
       allow create: if signedIn()
-        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.firebase.sign_in_provider in ['password', 'google.com']
         && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'createdAt'])
         && request.resource.data.ownerUid == request.auth.uid
         && goodName(request.resource.data.name, 80);

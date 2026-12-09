@@ -98,6 +98,7 @@
     stopListening();
     me = null; ws = null; items = [];
     cfg.wid = ""; saveCfg();
+    if (user) fb.setDoc(fb.doc(db, "users", user.uid), { wid: "" }).catch(() => {});
     if (NATIVE?.stockWatch) NATIVE.stockWatch("");
     $$("dialog[open]").forEach((d) => d.id?.startsWith("st-") && d.close());
     render();
@@ -117,14 +118,29 @@
     if (c === "auth/network-request-failed" || c.endsWith("unavailable")) return "مفيش اتصال بالنت — اتأكد من النت وجرّب تاني";
     if (c.startsWith("auth/api-key") || c === "auth/invalid-api-key") return "إعدادات Firebase غلط — راجع الـ apiKey";
     if (c.endsWith("not-found") || c.endsWith("failed-precondition")) return "اتأكد إنك عملت Firestore Database في مشروع Firebase وحطيت القواعد";
+    if (c === "google/disabled") return "الدخول بجوجل لسه مش متفعّل — من Firebase ← Authentication ← Sign-in method فعّل Google";
+    if (c === "google/old-app") return "نزّل آخر نسخة من التطبيق عشان الدخول بجوجل";
+    if (c === "google/none") return "مفيش حساب جوجل على الموبايل ده — ضيف حساب من إعدادات الموبايل";
+    if (c === "google/config") return "التطبيق لسه مش متسجّل في Firebase (بصمة SHA-1) — كلّم اللي عمل التطبيق";
+    if (c.startsWith("google/")) return "الدخول بجوجل ماكملش: " + c.slice(7);
+    if (c === "auth/unauthorized-domain") return "ضيف الموقع ده في Firebase ← Authentication ← Settings ← Authorized domains";
+    if (c === "auth/popup-blocked") return "المتصفح منع نافذة جوجل — اسمح بالنوافذ وجرّب تاني";
+    if (c === "auth/account-exists-with-different-credential") return "الإيميل ده متسجّل بطريقة تانية — ادخل بالإيميل وكلمة السر";
     if (c === "short") return "الكمية دي أكبر من الموجود في المخزن";
     if (c === "gone") return "الصنف ده اتمسح من المخزن";
     return "حصلت مشكلة: " + (e?.message || c || "غير معروفة");
   }
+  // Cancelling the Google account picker is not an error.
+  const CANCELLED = ["google/cancel", "auth/popup-closed-by-user", "auth/cancelled-popup-request", "auth/user-cancelled"];
   async function guarded(fn) {
     busy(true);
     try { return await fn(); }
-    catch (e) { if (!["short", "gone"].includes(e?.code)) console.error(e); toast(errMsg(e)); return undefined; }
+    catch (e) {
+      if (CANCELLED.includes(e?.code)) return undefined;
+      if (!["short", "gone"].includes(e?.code)) console.error(e);
+      toast(errMsg(e));
+      return undefined;
+    }
     finally { busy(false); }
   }
 
@@ -227,18 +243,34 @@
   }
 
   function renderIntro() {
-    $("#stock-intro").innerHTML = `
+    if (!firebaseConfig()) {
+      $("#stock-intro").innerHTML = introCard(`<button class="btn primary" data-st="config">ربط المخزن بـ Firebase</button>`);
+      return;
+    }
+    if (!signedIn()) {
+      $("#stock-intro").innerHTML = introCard(`
+        <button class="btn google" data-st="google">${GOOGLE_G} الدخول بحساب جوجل</button>
+        <button class="btn text sm" data-st="email">أو الدخول بالإيميل</button>`,
+        "صاحب الورشة والعمال، كله يدخل بحساب جوجل بتاعه.");
+      return;
+    }
+    $("#stock-intro").innerHTML = introCard(`
+      <button class="btn primary" data-st="create">أنا صاحب الورشة — اعمل مخزن جديد</button>
+      <button class="btn ghost" data-st="join">انضم لورشة بكود دعوة</button>
+      <p class="muted small st-who">داخل بحساب <bdi>${esc(user.email || "")}</bdi> — <button class="linkish" data-st="signout">تسجيل خروج</button></p>`,
+      `أهلاً ${esc(user.displayName || "")}! لو إنت صاحب الورشة اعمل المخزن، ولو عامل الصق الدعوة اللي جاتلك.`);
+  }
+  const GOOGLE_G = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+  function introCard(actions, lead) {
+    return `
       <div class="card st-intro">
         <div class="st-intro-icon"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9 12 4l9 5v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M7 20v-7h10v7M7 16h10"/></svg></div>
         <h2>مخزن الورشة</h2>
         <p class="muted">سجّل كل الخامات اللي في المخزن، وأي حد في الورشة يسحب من موبايله والكمية تتخصم على طول. لما خامة توصل للحد الأدنى يجيلك إشعار.</p>
-        <div class="st-intro-actions">
-          <button class="btn primary" data-st="owner">أنا صاحب الورشة — جهّز المخزن</button>
-          <button class="btn ghost" data-st="join">انضم لورشة بكود دعوة</button>
-        </div>
+        ${lead ? `<p class="st-lead">${lead}</p>` : ""}
+        <div class="st-intro-actions">${actions}</div>
       </div>`;
   }
-
   function renderFilters() {
     const cats = [...new Set(items.map((i) => i.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
     const opts = [["all", "الكل"], ["need", "⚠ محتاج توريد"], ...cats.map((c) => ["cat:" + c, c])];
@@ -758,9 +790,10 @@
         </div>
         <div class="card form">
           <h2 class="card-title">الجهاز ده</h2>
-          <p class="muted small">${owner ? "داخل بحساب: " + esc(user.email || "") : "داخل كعضو في الورشة."}</p>
+          <p class="muted small">داخل بحساب: <bdi>${esc(user.email || "")}</bdi></p>
           <div class="form-actions">
-            ${owner ? '<button class="btn ghost sm" type="button" data-act="signout">تسجيل الخروج</button>' : '<button class="btn text danger sm" type="button" data-act="leave">اخرج من الورشة</button>'}
+            <button class="btn ghost sm" type="button" data-act="signout">تسجيل الخروج</button>
+            ${owner ? "" : '<button class="btn text danger sm" type="button" data-act="leave">اخرج من الورشة</button>'}
           </div>
         </div>`,
     });
@@ -804,8 +837,17 @@
         await leaveDevice();
       } else if (act === "leave") {
         if (!confirm("تخرج من الورشة؟ هتحتاج دعوة جديدة عشان ترجع.")) return;
-        await guarded(() => fb.deleteDoc(fb.doc(db, P("members", user.uid))));
-        await leaveDevice();
+        await guarded(async () => {
+          await fb.deleteDoc(fb.doc(db, P("members", user.uid)));
+          await fb.setDoc(fb.doc(db, "users", user.uid), { wid: "" });
+        });
+        stopListening();
+        me = null; ws = null; items = []; members = []; lastLow = null;
+        cfg.wid = ""; saveCfg();
+        if (NATIVE?.stockWatch) NATIVE.stockWatch("");
+        $$("dialog.st-sheet[open]").forEach((x) => x.close());
+        render();
+        toast("خرجت من الورشة");
       }
     };
   }
@@ -814,8 +856,9 @@
     try { await fb.signOut(auth); } catch { /* ignore */ }
     if (NATIVE?.stockWatch) NATIVE.stockWatch("");
     me = null; ws = null; items = []; members = []; joinCode = ""; lastLow = null;
-    cfg = { config: cfg.config };
+    cfg = cfg.config ? { config: cfg.config } : {};
     saveCfg();
+    user = null;
     $$("dialog[open]").forEach((x) => x.close());
     render();
   }
@@ -845,22 +888,133 @@
     toast((await copyText(text)) ? "اتنسخت الدعوة — ابعتها على واتساب" : "انسخ الكود يدوي");
   }
 
-  // ---------- Setup: owner ----------
-  function openOwnerSetup() {
-    const config = firebaseConfig();
-    if (!config) return ownerConfigStep();
-    ownerAuthStep();
+  // ---------- Sign-in (Google for everyone; email as a fallback) ----------
+  const signedIn = () => !!user && !user.isAnonymous;
+  let pendingInvite = ""; // an invite waiting for the person to sign in first
+
+  // The OAuth client of the project's Google sign-in, read from Firebase's public project config
+  // (so turning Google on in the console is enough; nothing to copy into the app).
+  async function googleClientId() {
+    const c = firebaseConfig();
+    if (c.googleClientId) return c.googleClientId;
+    if (localStorage.getItem("keep.stock.emu")) return "emulator";
+    const key = "keep.stock.gcid." + c.projectId;
+    const cached = localStorage.getItem(key);
+    if (cached) return cached;
+    const r = await fetch(`https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=${encodeURIComponent(c.apiKey)}`);
+    const j = await r.json();
+    const g = (j.idpConfig || []).find((x) => x.provider === "GOOGLE" && x.enabled);
+    if (!g?.clientId) throw { code: "google/disabled" };
+    localStorage.setItem(key, g.clientId);
+    return g.clientId;
   }
-  function ownerConfigStep() {
+
+  async function signInGoogle() {
+    await boot(firebaseConfig());
+    if (NATIVE) {
+      if (!NATIVE.googleSignIn) throw { code: "google/old-app" };
+      // Google blocks its sign-in page inside apps' web views, so Android signs in natively
+      // and hands the Google ID token over.
+      const clientId = await googleClientId();
+      const idToken = await new Promise((resolve, reject) => {
+        window.__keepGoogle = (token, err) => (token ? resolve(token) : reject({ code: "google/" + (err || "failed") }));
+        NATIVE.googleSignIn(clientId);
+      });
+      return (await fb.signInWithCredential(auth, fb.GoogleAuthProvider.credential(idToken))).user;
+    }
+    const provider = new fb.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    return (await fb.signInWithPopup(auth, provider, fb.browserPopupRedirectResolver)).user;
+  }
+
+  // After any sign-in: go straight to this person's workshop if they already belong to one.
+  async function afterSignIn(u) {
+    user = u;
+    let wid = "";
+    try {
+      const s = await fb.getDoc(fb.doc(db, "users", user.uid));
+      wid = s.exists() ? s.data().wid || "" : "";
+    } catch { /* offline: fall through to the choice screen */ }
+    if (wid) {
+      cfg.wid = wid;
+      saveCfg();
+      try {
+        await connect();
+        $$("dialog.st-sheet[open]").forEach((x) => x.close());
+        A.showView("stock");
+        toast(`أهلاً بيك في ${ws?.name || "الورشة"} ✔`);
+        return;
+      } catch (e) {
+        if (!(e.code === "not-member" || String(e.code).endsWith("permission-denied"))) throw e;
+        cfg.wid = "";
+        saveCfg();
+      }
+    }
+    render();
+    if (pendingInvite) { const inv = pendingInvite; pendingInvite = ""; openJoin(inv); }
+  }
+
+  async function doGoogle() {
+    const u = await guarded(signInGoogle);
+    if (u) await guarded(() => afterSignIn(u));
+  }
+
+  function openEmailSignIn() {
+    let mode = "signin";
     const d = sheet("st-setup", {
-      title: "تجهيز المخزن (١ من ٣)",
+      title: "الدخول بالإيميل",
+      body: `
+        <form id="st-auth-form" class="st-steps" autocomplete="on">
+          <div class="seg" role="tablist">
+            <button type="button" class="active" data-mode="signin">عندي حساب</button>
+            <button type="button" data-mode="signup">حساب جديد</button>
+          </div>
+          <label class="field"><span>الإيميل</span><input name="email" type="email" dir="ltr" required autocomplete="username"></label>
+          <label class="field"><span>كلمة السر</span><input name="password" type="password" dir="ltr" required minlength="6" autocomplete="current-password"></label>
+          <button type="button" class="btn text sm" data-act="reset">نسيت كلمة السر؟</button>
+        </form>`,
+      foot: '<button class="btn primary" form="st-auth-form" type="submit">دخول</button>',
+    });
+    const f = $("#st-auth-form", d);
+    $(".seg", d).onclick = (e) => {
+      const b = e.target.closest("[data-mode]");
+      if (!b) return;
+      mode = b.dataset.mode;
+      $$(".seg button", d).forEach((x) => x.classList.toggle("active", x === b));
+      f.password.autocomplete = mode === "signup" ? "new-password" : "current-password";
+      $("[data-act=reset]", d).hidden = mode === "signup";
+      $(".sheet-foot .btn", d).textContent = mode === "signup" ? "إنشاء الحساب" : "دخول";
+    };
+    $("[data-act=reset]", d).onclick = async () => {
+      if (!f.email.value) return toast("اكتب الإيميل الأول");
+      await guarded(async () => { await boot(firebaseConfig()); await fb.sendPasswordResetEmail(auth, f.email.value.trim()); toast("بعتنالك إيميل لتغيير كلمة السر"); });
+    };
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = f.email.value.trim(), pass = f.password.value;
+      const u = await guarded(async () => {
+        await boot(firebaseConfig());
+        return (mode === "signup"
+          ? await fb.createUserWithEmailAndPassword(auth, email, pass)
+          : await fb.signInWithEmailAndPassword(auth, email, pass)).user;
+      });
+      if (!u) return;
+      d.close();
+      await guarded(() => afterSignIn(u));
+    });
+  }
+
+  // Only when the app has no Firebase settings built in (js/firebase-config.js).
+  function openConfigStep() {
+    const d = sheet("st-setup", {
+      title: "ربط المخزن بـ Firebase",
       body: `
         <div class="st-steps">
           <p>المخزن بيتحفظ أونلاين على حساب <b>Firebase</b> بتاعك (مجاني)، عشان كل اللي في الورشة يشوفوا نفس الكميات من موبايلاتهم.</p>
           <ol class="st-howto">
             <li>ادخل <b dir="ltr">console.firebase.google.com</b> واعمل مشروع جديد.</li>
-            <li>من <b>Build ← Authentication</b> فعّل <b>Email/Password</b> و<b>Anonymous</b>.</li>
-            <li>من <b>Build ← Firestore Database</b> اعمل قاعدة بيانات، وفي تبويب <b>Rules</b> الصق القواعد واضغط Publish.</li>
+            <li>من <b>Authentication</b> فعّل <b>Google</b>.</li>
+            <li>من <b>Firestore Database</b> اعمل قاعدة بيانات، وفي تبويب <b>Rules</b> الصق القواعد واضغط Publish.</li>
             <li>من إعدادات المشروع ⚙ ← <b>Your apps</b> ← أيقونة الويب &lt;/&gt; سجّل تطبيق، وانسخ الـ <b dir="ltr">firebaseConfig</b>.</li>
           </ol>
           <div class="form-actions">
@@ -871,7 +1025,7 @@
             <textarea name="config" rows="7" dir="ltr" placeholder="const firebaseConfig = {&#10;  apiKey: &quot;…&quot;,&#10;  projectId: &quot;…&quot;,&#10;  appId: &quot;…&quot;&#10;};"></textarea>
           </label>
         </div>`,
-      foot: '<button class="btn primary" type="button" data-act="next">التالي</button>',
+      foot: '<button class="btn primary" type="button" data-act="next">حفظ</button>',
     });
     d.querySelector(".sheet-body").onclick = async (e) => {
       const act = e.target.closest("[data-act]")?.dataset.act;
@@ -883,73 +1037,22 @@
       } else if (act === "next") {
         const c = parseConfig($("textarea[name=config]", d).value);
         if (!c) return toast("الإعدادات ناقصة — لازم يكون فيها apiKey و projectId و appId");
-        if (app && JSON.stringify(c) !== JSON.stringify(firebaseConfig())) { cfg.config = c; saveCfg(); location.reload(); return; }
-        cfg.config = c;
+        cfg = { config: c };
         saveCfg();
-        ownerAuthStep();
+        location.reload();
       }
     };
   }
-  function ownerAuthStep() {
-    let mode = "signup";
+
+  // ---------- New workshop (owner) ----------
+  function openCreateWorkshop() {
     const d = sheet("st-setup", {
-      title: BAKED ? "تجهيز المخزن (١ من ٢)" : "تجهيز المخزن (٢ من ٣)",
-      body: `
-        <form id="st-auth-form" class="st-steps" autocomplete="on">
-          <p>اعمل حساب صاحب الورشة. بيه تقدر تدخل من أي موبايل وتدير المخزن.</p>
-          <div class="seg" role="tablist">
-            <button type="button" class="active" data-mode="signup">حساب جديد</button>
-            <button type="button" data-mode="signin">عندي حساب</button>
-          </div>
-          <label class="field"><span>الإيميل</span><input name="email" type="email" dir="ltr" required autocomplete="username"></label>
-          <label class="field"><span>كلمة السر</span><input name="password" type="password" dir="ltr" required minlength="6" autocomplete="new-password"></label>
-          <button type="button" class="btn text sm" data-act="reset" hidden>نسيت كلمة السر؟</button>
-        </form>`,
-      foot: '<button class="btn primary" form="st-auth-form" type="submit">التالي</button>',
-    });
-    const f = $("#st-auth-form", d);
-    $(".seg", d).onclick = (e) => {
-      const b = e.target.closest("[data-mode]");
-      if (!b) return;
-      mode = b.dataset.mode;
-      $$(".seg button", d).forEach((x) => x.classList.toggle("active", x === b));
-      f.password.autocomplete = mode === "signup" ? "new-password" : "current-password";
-      $("[data-act=reset]", d).hidden = mode === "signup";
-    };
-    $("[data-act=reset]", d).onclick = async () => {
-      if (!f.email.value) return toast("اكتب الإيميل الأول");
-      await guarded(async () => { await boot(firebaseConfig()); await fb.sendPasswordResetEmail(auth, f.email.value.trim()); toast("بعتنالك إيميل لتغيير كلمة السر"); });
-    };
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = f.email.value.trim(), pass = f.password.value;
-      const wid = await guarded(async () => {
-        await boot(firebaseConfig());
-        if (user) await fb.signOut(auth);
-        const cred = mode === "signup"
-          ? await fb.createUserWithEmailAndPassword(auth, email, pass)
-          : await fb.signInWithEmailAndPassword(auth, email, pass);
-        user = cred.user;
-        const u = await fb.getDoc(fb.doc(db, "users", user.uid));
-        return u.exists() ? u.data().wid || "" : "";
-      });
-      if (wid === undefined) return;
-      if (wid) {
-        cfg.wid = wid;
-        saveCfg();
-        if (await guarded(() => connect().then(() => true))) { d.close(); A.showView("stock"); toast("أهلاً بيك تاني ✔"); }
-        return;
-      }
-      ownerWorkshopStep();
-    });
-  }
-  function ownerWorkshopStep() {
-    const d = sheet("st-setup", {
-      title: BAKED ? "تجهيز المخزن (٢ من ٢)" : "تجهيز المخزن (٣ من ٣)",
+      title: "مخزن جديد",
       body: `
         <form id="st-ws-new" class="st-steps">
+          <p>إنت هتبقى صاحب المخزن: تضيف الخامات وتعدّلها وتورّد، وتبعت دعوة للعمال يسحبوا.</p>
           <label class="field"><span>اسم الورشة</span><input name="ws" required maxlength="80" placeholder="مثال: ورشة النجارة — المصنع"></label>
-          <label class="field"><span>اسمك</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || "")}"></label>
+          <label class="field"><span>اسمك</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || user?.displayName || "")}"></label>
         </form>`,
       foot: '<button class="btn primary" form="st-ws-new" type="submit">إنشاء المخزن</button>',
     });
@@ -979,7 +1082,7 @@
     });
   }
 
-  // ---------- Setup: join ----------
+  // ---------- Join with an invite ----------
   function openJoin(prefill = "") {
     const d = sheet("st-setup", {
       title: "انضم لورشة",
@@ -988,9 +1091,10 @@
           <p>صاحب الورشة يبعتلك دعوة من إعدادات المخزن. انسخ الرسالة كلها والصقها هنا.</p>
           <label class="field"><span>الدعوة</span><textarea name="invite" rows="4" dir="ltr" required placeholder="KEEP1-…">${esc(prefill)}</textarea></label>
           <div id="st-join-ws" class="st-join-ws" hidden></div>
-          <label class="field"><span>اسمك (هيظهر لصاحب الورشة في سجل الحركة)</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || "")}"></label>
+          <label class="field"><span>اسمك (هيظهر لصاحب الورشة في سجل الحركة)</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || user?.displayName || "")}"></label>
+          ${signedIn() ? `<p class="muted small">هتنضم بحساب: <bdi>${esc(user.email || "")}</bdi></p>` : ""}
         </form>`,
-      foot: '<button class="btn primary" form="st-join" type="submit">انضم</button>',
+      foot: `<button class="btn primary" form="st-join" type="submit">${signedIn() ? "انضم" : "سجّل بجوجل وانضم"}</button>`,
     });
     const f = $("#st-join", d);
     const show = () => {
@@ -1008,23 +1112,27 @@
       const name = f.name.value.trim();
       if (!name) return toast("اكتب اسمك");
       if (app && JSON.stringify(inv.config) !== JSON.stringify(firebaseConfig())) {
-        // Another Firebase project: restart cleanly with the new settings, then finish joining.
+        // Another Firebase project: restart cleanly with its settings, then finish joining.
         cfg = { config: inv.config };
         saveCfg();
         sessionStorage.setItem("keep.stock.pendingJoin", JSON.stringify({ invite: f.invite.value, name }));
         location.reload();
         return;
       }
+      if (!app) await guarded(() => boot(inv.config));
+      if (!signedIn()) {
+        const u = await guarded(signInGoogle);
+        if (!u) return;
+        user = u;
+      }
       const ok = await guarded(async () => {
-        await boot(inv.config);
-        if (user && (user.isAnonymous === false)) await fb.signOut(auth);
-        if (!user) user = (await fb.signInAnonymously(auth)).user;
         const ref = fb.doc(db, `workshops/${inv.wid}/members/${user.uid}`);
         const existing = await fb.getDoc(ref).catch(() => null);
         if (!existing?.exists()) {
           await fb.setDoc(ref, { name, role: "worker", code: inv.code, joinedAt: fb.serverTimestamp(), notify: false });
         }
-        cfg = { config: inv.config, wid: inv.wid };
+        await fb.setDoc(fb.doc(db, "users", user.uid), { wid: inv.wid });
+        cfg = { ...cfg, config: cfg.config || (BAKED ? undefined : inv.config), wid: inv.wid };
         saveCfg();
         await connect();
         return true;
@@ -1042,7 +1150,13 @@
     $("#stock-intro").addEventListener("click", (e) => {
       const b = e.target.closest("[data-st]");
       if (!b) return;
-      b.dataset.st === "owner" ? openOwnerSetup() : openJoin();
+      const st = b.dataset.st;
+      if (st === "google") doGoogle();
+      else if (st === "email") openEmailSignIn();
+      else if (st === "config") openConfigStep();
+      else if (st === "create") openCreateWorkshop();
+      else if (st === "join") openJoin();
+      else if (st === "signout") leaveDevice();
     });
     $("#stock-search").addEventListener("input", renderList);
     $("#stock-filters").addEventListener("click", (e) => {
@@ -1073,7 +1187,7 @@
     $("#stock-report").addEventListener("click", report);
     window.addEventListener("online", () => render());
     window.addEventListener("hashchange", () => {
-      if (location.hash.startsWith("#join=")) { A.showView("stock"); openJoin(decodeURIComponent(location.hash.slice(6))); }
+      if (location.hash.startsWith("#join=") && !connected()) { A.showView("stock"); openJoin(decodeURIComponent(location.hash.slice(6))); }
     });
   }
 
@@ -1083,33 +1197,35 @@
     render();
     const hashInvite = location.hash.startsWith("#join=") ? decodeURIComponent(location.hash.slice(6)) : "";
     const pending = sessionStorage.getItem("keep.stock.pendingJoin");
-    if (cfg.wid && firebaseConfig()) {
+    sessionStorage.removeItem("keep.stock.pendingJoin");
+    if (firebaseConfig()) {
       try {
         await boot(firebaseConfig());
-        if (!user) throw Object.assign(new Error("signed out"), { code: "not-member" });
-        await connect();
-        if (!hashInvite) A.showView("stock");
+        if (signedIn() && cfg.wid) {
+          try {
+            await connect();
+            if (!hashInvite) A.showView("stock");
+          } catch (e) {
+            if (e.code === "not-member" || String(e.code).endsWith("permission-denied")) removed();
+            else throw e;
+          }
+        }
       } catch (e) {
         console.error(e);
-        if (e.code === "not-member" || String(e.code).endsWith("permission-denied")) removed();
-        else toast(errMsg(e));
+        toast(errMsg(e));
       }
+      render();
     }
-    if (pending) {
-      sessionStorage.removeItem("keep.stock.pendingJoin");
-      const p = JSON.parse(pending);
+    const invite = pending ? JSON.parse(pending).invite : hashInvite;
+    if (invite && !connected()) {
       A.showView("stock");
-      openJoin(p.invite);
-      $("#st-join").name.value = p.name;
-    } else if (hashInvite && !connected()) {
-      A.showView("stock");
-      openJoin(hashInvite);
+      openJoin(invite);
     }
   }
 
   window.KeepStock = {
     fab() {
-      if (!connected()) return openOwnerSetup();
+      if (!connected()) return;
       if (isOwner()) openEdit();
     },
     fabVisible: () => connected() && isOwner(),
