@@ -194,10 +194,16 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on);
     });
-    $("#fab").hidden = view === "profile";
-    $("#fab").setAttribute("aria-label", view === "notes" ? "ملاحظة جديدة" : "طلب خامات جديد");
+    refreshFab();
     if (view === "profile") renderProfile();
+    if (view === "stock") window.KeepStock?.onShow();
     window.scrollTo({ top: 0 });
+  }
+
+  function refreshFab() {
+    const fab = $("#fab");
+    fab.hidden = currentView === "profile" || (currentView === "stock" && !window.KeepStock?.fabVisible());
+    fab.setAttribute("aria-label", { notes: "ملاحظة جديدة", requests: "طلب خامات جديد", stock: "صنف جديد في المخزن" }[currentView] || "إضافة");
   }
 
   // ---------- Notes ----------
@@ -928,7 +934,11 @@
   // ---------- Events ----------
   function bind() {
     $$(".tabbar button").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
-    $("#fab").addEventListener("click", () => (currentView === "notes" ? openNote() : openRequest()));
+    $("#fab").addEventListener("click", () => {
+      if (currentView === "notes") openNote();
+      else if (currentView === "stock") window.KeepStock?.fab();
+      else openRequest();
+    });
 
     // dialogs: close buttons
     $$("dialog [data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
@@ -1154,6 +1164,14 @@
   if (!window.AndroidBridge && "serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
+
+  // Shared with js/stock.js (the workshop stock module).
+  window.KeepApp = {
+    $, $$, esc, toast, busy, fmtQty, fmtDate, todayISO, safeFilename, resizeImage, emptyState, TOUCH,
+    showView, refreshFab, openRequest, openPreview, requireProfileName,
+    docHeader, docTitle, wrapDoc, itemsListHTML,
+    get state() { return state; },
+  };
 
   // expose for testing
   window.__keep = { get state() { return state; }, images, requestDocHTML, notesDocHTML, docFooterHTML, putImage };

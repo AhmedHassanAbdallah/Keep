@@ -1,5 +1,6 @@
 package com.keep.workbook;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
@@ -57,6 +58,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private Uri cameraUri;
+    private boolean pageReady = false;
+    private String pendingOpen = null;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -91,6 +94,12 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                pageReady = true;
+                flushOpen();
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
                 if (HOST.equals(u.getHost())) return false;
@@ -110,8 +119,25 @@ public class MainActivity extends Activity {
             }
         });
 
+        pendingOpen = getIntent().getStringExtra("open");
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(START_URL);
+    }
+
+    // A tap on a low-stock notification opens the stock tab.
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        pendingOpen = intent.getStringExtra("open");
+        flushOpen();
+    }
+
+    private void flushOpen() {
+        if (!pageReady || pendingOpen == null) return;
+        String what = pendingOpen.replaceAll("[^a-z]", "");
+        pendingOpen = null;
+        web.evaluateJavascript("window.__keepOpen && window.__keepOpen('" + what + "')", null);
     }
 
     @Override
@@ -152,6 +178,7 @@ public class MainActivity extends Activity {
         if (p.endsWith(".ttf")) return "font/ttf";
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".svg")) return "image/svg+xml";
+        if (p.endsWith(".rules")) return "text/plain";
         return "application/octet-stream";
     }
 
@@ -273,6 +300,36 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "error: " + e.getMessage();
             }
+        }
+
+        /** Shares plain text (the workshop invite) through the share sheet. */
+        @JavascriptInterface
+        public void shareText(String text) {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(() -> startActivity(Intent.createChooser(send, "ابعت الدعوة")));
+        }
+
+        /** Asks for the notification permission (Android 13+). */
+        @JavascriptInterface
+        public void requestNotifications() {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2002));
+            }
+        }
+
+        /** Items that are low right now, as JSON; new ones are announced. */
+        @JavascriptInterface
+        public void stockLow(String json) {
+            StockAlerts.reportAll(getApplicationContext(), json);
+        }
+
+        /** Starts (JSON settings) or stops (empty) the background low-stock check. */
+        @JavascriptInterface
+        public void stockWatch(String json) {
+            StockAlerts.configureWatch(getApplicationContext(), json);
         }
 
         /** Colours the status bar to match the app's theme colour. */

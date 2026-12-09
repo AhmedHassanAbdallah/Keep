@@ -1,11 +1,14 @@
 // Offline support: cache the app shell, serve cache-first, refresh in background.
-const CACHE = "keep-workbook-v5";
+const CACHE = "keep-workbook-v6";
 const ASSETS = [
   "./",
   "index.html",
   "css/style.css",
   "js/app.js",
   "js/pdf.js",
+  "js/stock.js",
+  "js/firebase-config.js",
+  "vendor/firebase/firebase.js",
   "vendor/harfbuzz/index.mjs",
   "vendor/harfbuzz/harfbuzz.js",
   "vendor/harfbuzz/harfbuzz.wasm",
@@ -42,6 +45,17 @@ self.addEventListener("fetch", (e) => {
         })
         .catch(() => cached);
       return cached || network;
+    })
+  );
+});
+
+// Tapping a low-stock notification opens the app on the stock tab.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const c = list.find((x) => "focus" in x);
+      return c ? c.focus() : self.clients.openWindow("./");
     })
   );
 });

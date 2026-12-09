@@ -1,0 +1,116 @@
+rules_version = '2';
+
+// قواعد الحماية لمخزن الورشة — انسخها كما هي في Firebase Console ← Firestore ← Rules
+//
+// workshops/{wid}                 الورشة (الاسم وصاحبها)
+// workshops/{wid}/private/join     كود الانضمام (صاحب الورشة بس يشوفه)
+// workshops/{wid}/members/{uid}    الأعضاء: owner أو worker
+// workshops/{wid}/items/{id}       الخامات: الكمية والحد الأدنى
+// workshops/{wid}/moves/{id}       سجل الحركة: سحب / توريد / جرد
+// users/{uid}                      يفتكر ورشة صاحب الحساب لما يدخل من جهاز تاني
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function ws(wid) { return /databases/$(database)/documents/workshops/$(wid); }
+    function memberPath(wid, uid) { return /databases/$(database)/documents/workshops/$(wid)/members/$(uid); }
+    function isMember(wid) { return signedIn() && exists(memberPath(wid, request.auth.uid)); }
+    function isOwner(wid) { return signedIn() && get(ws(wid)).data.ownerUid == request.auth.uid; }
+    function goodName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /workshops/{wid} {
+      allow get: if isMember(wid);
+      allow list: if false;
+      // Only a real (email) account can own a workshop.
+      allow create: if signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.resource.data.keys().hasOnly(['name', 'ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && goodName(request.resource.data.name, 80);
+      allow update: if isOwner(wid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && goodName(request.resource.data.name, 80);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow read: if isOwner(wid);
+        allow create, update: if signedIn()
+          && getAfter(ws(wid)).data.ownerUid == request.auth.uid
+          && docId == 'join'
+          && request.resource.data.keys().hasOnly(['code'])
+          && request.resource.data.code is string
+          && request.resource.data.code.size() >= 6;
+        allow delete: if false;
+      }
+
+      match /members/{uid} {
+        allow read: if isMember(wid);
+        // Join: the owner while creating the workshop, or anyone holding the current join code.
+        allow create: if signedIn() && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'joinedAt', 'notify'])
+          && goodName(request.resource.data.name, 60)
+          && (
+            (request.resource.data.role == 'owner' && getAfter(ws(wid)).data.ownerUid == request.auth.uid)
+            || (request.resource.data.role == 'worker'
+                && request.resource.data.code == get(/databases/$(database)/documents/workshops/$(wid)/private/join).data.code)
+          );
+        // Members may rename themselves and switch their own alerts on or off, nothing else.
+        allow update: if signedIn() && uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'notify'])
+          && goodName(request.resource.data.name, 60);
+        // The owner removes workers; a worker may leave.
+        allow delete: if (isOwner(wid) && uid != request.auth.uid)
+          || (signedIn() && uid == request.auth.uid && resource.data.role != 'owner');
+      }
+
+      function validItem(d) {
+        return goodName(d.name, 120)
+          && d.qty is number && d.qty >= 0
+          && d.min is number && d.min >= 0
+          && (!('thumb' in d) || (d.thumb is string && d.thumb.size() < 150000));
+      }
+
+      // A worker can only take stock out, and only together with a matching entry in the log.
+      function validWithdraw(wid, itemId) {
+        let mv = getAfter(/databases/$(database)/documents/workshops/$(wid)/moves/$(request.resource.data.lastMove)).data;
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qty', 'updatedAt', 'lastMove'])
+          && request.resource.data.qty is number
+          && request.resource.data.qty >= 0
+          && request.resource.data.qty < resource.data.qty
+          && request.resource.data.updatedAt == request.time
+          && mv.type == 'out'
+          && mv.itemId == itemId
+          && mv.by == request.auth.uid
+          && mv.before == resource.data.qty
+          && mv.after == request.resource.data.qty;
+      }
+
+      match /items/{itemId} {
+        allow read: if isMember(wid);
+        allow create: if isOwner(wid) && validItem(request.resource.data);
+        allow update: if (isOwner(wid) && validItem(request.resource.data))
+          || (isMember(wid) && validWithdraw(wid, itemId));
+        allow delete: if isOwner(wid);
+      }
+
+      match /moves/{moveId} {
+        allow read: if isMember(wid);
+        allow create: if isMember(wid)
+          && request.resource.data.by == request.auth.uid
+          && request.resource.data.at == request.time
+          && request.resource.data.byName == get(memberPath(wid, request.auth.uid)).data.name
+          && (
+            isOwner(wid)
+            || (request.resource.data.type == 'out'
+                && getAfter(/databases/$(database)/documents/workshops/$(wid)/items/$(request.resource.data.itemId)).data.lastMove == moveId)
+          );
+        allow update: if false;
+        allow delete: if isOwner(wid);
+      }
+    }
+  }
+}
