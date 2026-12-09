@@ -68,6 +68,8 @@
 
   // ---------- Helpers ----------
   const $ = (sel, root = document) => root.querySelector(sel);
+  // On phones, don't pop the keyboard up the moment a form opens.
+  const TOUCH = window.matchMedia("(pointer: coarse)").matches;
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
@@ -263,7 +265,7 @@
     $("#note-dialog-title").textContent = n ? "تعديل ملاحظة" : "ملاحظة جديدة";
     $('#note-form [data-action="delete"]').hidden = !n;
     $("#note-dialog").showModal();
-    if (!n) f.title.focus();
+    if (!n && !TOUCH) f.title.focus();
   }
 
   function saveNoteFromForm() {
@@ -429,7 +431,7 @@
     $$('#request-form [data-action="delete"], #request-form [data-action="duplicate"]').forEach((b) => (b.hidden = !id));
     $("#request-dialog").showModal();
     $("#request-form .sheet-content").scrollTop = 0;
-    if (!id) f.title.focus();
+    if (!id && !TOUCH) f.title.focus();
   }
 
   function saveRequestFromForm() {
