@@ -1,5 +1,5 @@
 // Offline support: cache the app shell, serve cache-first, refresh in background.
-const CACHE = "keep-workbook-v12";
+const CACHE = "keep-workbook-v13";
 const ASSETS = [
   "./",
   "index.html",
