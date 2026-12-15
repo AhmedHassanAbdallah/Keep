@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#a07c3b">
-  <meta name="description" content="دفتر الشغل: ملاحظات العمل وطلبات الخامات مع تصدير PDF باسمك وبياناتك">
+  <meta name="description" content="دفتر الشغل للسباكة: ملاحظات الشغل وطلبات الخامات بالأكواد وقائمة الصرف والمخزن مع تصدير PDF باسمك">
   <title>دفتر الشغل</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -16,11 +16,11 @@
     <div class="appbar-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h12l4 4v12H4z"/><path d="M8 9h6M8 13h8M8 17h5"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h7a4 4 0 0 1 4 4v10"/><path d="M3 4v6M10 21h8M19 12V3"/><path d="M16 3h6"/></svg>
         </span>
         <div>
           <h1>دفتر الشغل</h1>
-          <p id="greeting" class="muted small">ملاحظاتك وطلبات الخامات في مكان واحد</p>
+          <p id="greeting" class="muted small">ملاحظات وطلبات خامات السباكة في مكان واحد</p>
         </div>
       </div>
     </div>
@@ -45,6 +45,11 @@
 
     <!-- طلبات الخامات -->
     <section id="view-requests" class="view" aria-labelledby="tab-requests">
+      <div id="req-seg" class="seg req-seg" role="tablist">
+        <button type="button" data-mode="requests" class="active">طلبات الخامات</button>
+        <button type="button" data-mode="catalog">قائمة الصرف <span id="cat-count" class="seg-count"></span></button>
+      </div>
+      <div id="req-pane">
       <div class="toolbar">
         <div class="search">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -53,6 +58,20 @@
       </div>
       <div id="requests-filters" class="chips"></div>
       <div id="requests-list" class="list"></div>
+      </div>
+      <div id="cat-pane" hidden>
+        <div class="toolbar">
+          <div class="search">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="catalog-search" type="search" placeholder="ابحث بالاسم أو الكود…" autocomplete="off">
+          </div>
+          <button class="icon-btn" id="catalog-pdf" aria-label="قائمة الصرف PDF" title="قائمة الصرف PDF">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>
+          </button>
+        </div>
+        <div id="catalog-filters" class="chips"></div>
+        <div id="catalog-list" class="list"></div>
+      </div>
     </section>
 
     <!-- المخزن -->
@@ -205,7 +224,7 @@
         <label class="field"><span>العنوان *</span><input name="title" required placeholder="عنوان الملاحظة"></label>
         <div class="grid3">
           <label class="field"><span>التاريخ</span><input name="date" type="date"></label>
-          <label class="field"><span>التصنيف</span><input name="category" list="categories-list" placeholder="مثال: موقع، اجتماع…"></label>
+          <label class="field"><span>التصنيف</span><input name="category" list="categories-list" placeholder="مثال: معاينة، تأسيس، صيانة…"></label>
           <label class="field"><span>الأهمية</span>
             <select name="priority">
               <option value="normal">عادية</option>
@@ -246,8 +265,8 @@
               <option value="received">تم الاستلام</option>
             </select>
           </label>
-          <label class="field"><span>المشروع / الغرض *</span><input name="title" required placeholder="مثال: تشطيب الدور الثالث"></label>
-          <label class="field"><span>موجّه إلى</span><input name="to" list="recipients-list" placeholder="مثال: إدارة المشتريات / المخزن"></label>
+          <label class="field"><span>المشروع / الغرض *</span><input name="title" required placeholder="مثال: تأسيس سباكة شقة الدور الثالث"></label>
+          <label class="field"><span>موجّه إلى</span><input name="to" list="recipients-list" placeholder="مثال: المخزن / المشتريات"></label>
           <label class="field"><span>تاريخ الطلب</span><input name="date" type="date"></label>
           <label class="field"><span>مطلوب قبل</span><input name="neededBy" type="date"></label>
         </div>
@@ -269,6 +288,30 @@
         </button>
         <button type="button" class="btn text" data-action="duplicate">نسخ الطلب</button>
         <button type="button" class="btn text danger" data-action="delete">حذف</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- خامة في قائمة الصرف -->
+  <dialog id="cat-dialog" class="sheet">
+    <form id="cat-form" method="dialog" class="sheet-body">
+      <div class="sheet-head">
+        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+        <h2 id="cat-dialog-title">خامة جديدة في قائمة الصرف</h2>
+        <button type="submit" class="btn primary sm">حفظ</button>
+      </div>
+      <div class="sheet-content">
+        <label class="field"><span>اسم الخامة *</span><input name="name" required autocomplete="off" placeholder="مثال: كوع PPR 25 مم"></label>
+        <div class="grid2">
+          <label class="field"><span>كود المخزن</span><input name="code" dir="ltr" autocomplete="off" placeholder="PPR-E25"></label>
+          <label class="field"><span>الوحدة</span><input name="unit" list="units-list" placeholder="قطعة، متر، ماسورة…"></label>
+        </div>
+        <label class="field"><span>التصنيف</span><input name="category" list="cat-cats" placeholder="مثال: وصلات PPR، محابس، صرف…"></label>
+        <label class="field"><span>التوصيف</span><textarea name="spec" rows="3" placeholder="مثال: أبيض، ضغط PN20، ماركة …"></textarea></label>
+        <p class="muted small">الخامات دي بتظهرلك كاقتراحات وانت بتكتب اسم الخامة في أي طلب، وبتتملى بالكود والتوصيف والوحدة لوحدها.</p>
+      </div>
+      <div class="sheet-foot">
+        <button type="button" class="btn text danger" data-action="delete">حذف من القائمة</button>
       </div>
     </form>
   </dialog>
@@ -302,6 +345,7 @@
   <datalist id="categories-list"></datalist>
   <datalist id="recipients-list"></datalist>
   <datalist id="materials-list"></datalist>
+  <datalist id="cat-cats"></datalist>
   <datalist id="units-list"></datalist>
 
   <div id="print-root" aria-hidden="true"></div>

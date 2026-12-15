@@ -19,7 +19,61 @@
   const GOLD = "#b8955a";
   const PRIORITY = { normal: "عادية", high: "مهمة", urgent: "عاجلة" };
   const STATUS = { draft: "مسودة", sent: "تم الإرسال", approved: "معتمد", received: "تم الاستلام" };
-  const DEFAULT_UNITS = ["قطعة", "متر", "متر مربع", "متر مكعب", "كيلو", "طن", "لتر", "شيكارة", "علبة", "كرتونة", "لفة", "لوح", "عبوة", "جالون", "طقم"];
+  // Plumbing first: units, note categories and a starter list of common materials.
+  const DEFAULT_UNITS = ["قطعة", "ماسورة", "متر", "لفة", "بكرة", "طقم", "علبة", "عبوة", "كرتونة", "كيس", "جالون", "كيلو"];
+  const NOTE_CATEGORIES = ["معاينة", "تأسيس", "تشطيب", "صيانة", "كشف تسريب", "صرف صحي", "تغذية مياه", "اجتماع"];
+  const PLUMBING_STARTER = [
+    // [category, name, unit, spec]
+    ["مواسير تغذية", "ماسورة PPR 20 مم", "ماسورة", "PN20 — طول 4 متر"],
+    ["مواسير تغذية", "ماسورة PPR 25 مم", "ماسورة", "PN20 — طول 4 متر"],
+    ["مواسير تغذية", "ماسورة PPR 32 مم", "ماسورة", "PN20 — طول 4 متر"],
+    ["مواسير تغذية", "ماسورة PPR 40 مم", "ماسورة", "PN20 — طول 4 متر"],
+    ["وصلات PPR", "كوع PPR 20 مم", "قطعة", "90 درجة"],
+    ["وصلات PPR", "كوع PPR 25 مم", "قطعة", "90 درجة"],
+    ["وصلات PPR", "كوع PPR 20 مم 45 درجة", "قطعة", ""],
+    ["وصلات PPR", "تيه PPR 20 مم", "قطعة", ""],
+    ["وصلات PPR", "تيه PPR 25 مم", "قطعة", ""],
+    ["وصلات PPR", "تيه مسلوب PPR 25×20 مم", "قطعة", ""],
+    ["وصلات PPR", "جلبة PPR 20 مم", "قطعة", "وصلة مستقيمة"],
+    ["وصلات PPR", "جلبة PPR 25 مم", "قطعة", "وصلة مستقيمة"],
+    ["وصلات PPR", "مسلوب PPR 25×20 مم", "قطعة", ""],
+    ["وصلات PPR", "كوع مسن داخلي PPR 20 مم × 1/2 بوصة", "قطعة", "سن نحاس داخلي"],
+    ["وصلات PPR", "كوع مسن خارجي PPR 20 مم × 1/2 بوصة", "قطعة", "سن نحاس خارجي"],
+    ["وصلات PPR", "جلبة مسن داخلي PPR 25 مم × 3/4 بوصة", "قطعة", "سن نحاس داخلي"],
+    ["وصلات PPR", "كبري PPR 20 مم", "قطعة", "لتعدية المواسير"],
+    ["وصلات PPR", "طبة PPR 20 مم", "قطعة", "سدادة"],
+    ["محابس", "محبس دفن PPR 20 مم", "قطعة", ""],
+    ["محابس", "محبس دفن PPR 25 مم", "قطعة", ""],
+    ["محابس", "محبس زاوية 1/2 بوصة", "قطعة", "كروم"],
+    ["محابس", "محبس عمومي 3/4 بوصة", "قطعة", "بلف كورة"],
+    ["محابس", "عوامة خزان 1/2 بوصة", "قطعة", ""],
+    ["صرف", "ماسورة صرف PVC 2 بوصة (50 مم)", "ماسورة", "طول 4 متر"],
+    ["صرف", "ماسورة صرف PVC 3 بوصة (75 مم)", "ماسورة", "طول 4 متر"],
+    ["صرف", "ماسورة صرف PVC 4 بوصة (110 مم)", "ماسورة", "طول 4 متر"],
+    ["صرف", "كوع صرف 2 بوصة", "قطعة", "90 درجة"],
+    ["صرف", "كوع صرف 4 بوصة", "قطعة", "90 درجة"],
+    ["صرف", "كوع صرف 2 بوصة 45 درجة", "قطعة", ""],
+    ["صرف", "تيه صرف 2 بوصة", "قطعة", ""],
+    ["صرف", "واي صرف 4×2 بوصة", "قطعة", "Y"],
+    ["صرف", "جلبة صرف 4 بوصة", "قطعة", ""],
+    ["صرف", "سيفون أرضي (جاليتراب)", "قطعة", "مخرج 2 بوصة"],
+    ["صرف", "صفاية أرضية 10×10 سم", "قطعة", "استانلس"],
+    ["صرف", "غطاء تفتيش 4 بوصة", "قطعة", ""],
+    ["أدوات صحية", "خلاط حوض", "قطعة", ""],
+    ["أدوات صحية", "خلاط دش", "قطعة", ""],
+    ["أدوات صحية", "خلاط مطبخ", "قطعة", ""],
+    ["أدوات صحية", "طقم دش", "طقم", "دش يد + خرطوم + حامل"],
+    ["أدوات صحية", "وصلة خرطوم مرن 40 سم", "قطعة", "1/2 × 1/2 بوصة"],
+    ["أدوات صحية", "صندوق طرد", "قطعة", ""],
+    ["أدوات صحية", "كوع مرحاض (بيبة)", "قطعة", ""],
+    ["أدوات صحية", "حوض وش", "قطعة", "مع الحامل"],
+    ["مستلزمات", "شريط تفلون", "بكرة", ""],
+    ["مستلزمات", "غراء PVC", "علبة", ""],
+    ["مستلزمات", "سيليكون شفاف", "عبوة", ""],
+    ["مستلزمات", "حامل مواسير (كلبس) 20 مم", "قطعة", ""],
+    ["مستلزمات", "حامل مواسير (كلبس) 25 مم", "قطعة", ""],
+    ["مستلزمات", "خوابير ومسامير", "كيس", ""],
+  ];
 
   // ---------- State ----------
   const defaultState = () => ({
@@ -29,12 +83,16 @@
     },
     notes: [],
     requests: [],
+    catalog: [], // قائمة الصرف: { id, name, code, spec, unit, category }
   });
 
   let state = load();
   let currentView = "notes";
   let notesFilter = "all";
   let requestsFilter = "all";
+  let requestsMode = "requests"; // or "catalog" (قائمة الصرف)
+  let catalogFilter = "all";
+  let editingCatalogId = null;
   let editingNoteId = null;
   let editingRequestId = null;
   let pendingDoc = null; // { html, footer, filename, title, blob, promise }
@@ -49,6 +107,7 @@
         profile: { ...d.profile, ...(data.profile || {}) },
         notes: Array.isArray(data.notes) ? data.notes : [],
         requests: Array.isArray(data.requests) ? data.requests : [],
+        catalog: Array.isArray(data.catalog) ? data.catalog : [],
       };
     } catch (e) {
       console.error(e);
@@ -95,6 +154,79 @@
     if (q === "" || q == null) return "";
     const n = Number(q);
     return isNaN(n) ? String(q) : n.toLocaleString("en-US", { maximumFractionDigits: 3 });
+  }
+
+  // ---------- Material suggestions (قائمة الصرف + المخزن + earlier requests) ----------
+  // Arabic-tolerant matching: ignore diacritics and the usual alef / ya / ta marbuta spellings.
+  function norm(s) {
+    return String(s || "").toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+      .replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d))
+      .replace(/[×x*]/g, "x").replace(/\s+/g, " ").trim();
+  }
+  function materialSources() {
+    const byKey = new Map();
+    const add = (src, it, avail) => {
+      if (!it?.name) return;
+      const key = norm(it.name) + "|" + norm(it.code);
+      const have = byKey.get(key);
+      if (have) { if (avail != null && have.avail == null) Object.assign(have, { avail, availUnit: it.unit || "" }); return; }
+      byKey.set(key, { name: it.name, code: it.code || "", spec: it.spec || "", unit: it.unit || "", category: it.category || "", src, avail, availUnit: it.unit || "" });
+    };
+    state.catalog.forEach((it) => add("catalog", it));
+    (window.KeepStock?.stockItems?.() || []).forEach((it) => add("stock", it, Number(it.qty)));
+    state.requests.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .forEach((r) => (r.items || []).forEach((it) => add("history", it)));
+    return [...byKey.values()];
+  }
+  function findMaterials(q, limit = 8) {
+    const nq = norm(q);
+    if (!nq) return [];
+    const toks = nq.split(" ");
+    const rank = { catalog: 6, stock: 4, history: 0 };
+    const hits = [];
+    for (const m of materialSources()) {
+      const name = norm(m.name), code = norm(m.code);
+      const hay = name + " " + code + " " + norm(m.spec) + " " + norm(m.category);
+      if (!toks.every((t) => hay.includes(t))) continue;
+      let score = rank[m.src];
+      if (code && code === nq) score += 100; else if (code && code.startsWith(nq)) score += 60;
+      if (name === nq) score += 80; else if (name.startsWith(nq)) score += 40; else if (name.includes(nq)) score += 20;
+      hits.push([score, m]);
+    }
+    return hits.sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name, "ar")).slice(0, limit).map((h) => h[1]);
+  }
+  function suggestHTML(list) {
+    return list.map((m, i) => `
+      <button type="button" class="sg-item" data-sg="${i}">
+        <span class="sg-main"><b>${esc(m.name)}</b>${m.code ? `<span class="sg-code" dir="ltr">${esc(m.code)}</span>` : ""}</span>
+        <span class="sg-sub">${[m.spec, m.unit && !m.spec ? m.unit : ""].filter(Boolean).map(esc).join(" · ")}${m.avail != null ? `<em class="${m.avail > 0 ? "" : "none"}">في المخزن: ${esc(fmtQty(m.avail))} ${esc(m.availUnit)}</em>` : ""}</span>
+      </button>`).join("");
+  }
+  // Shows matching materials under `input` (in `box`); picking one calls onPick(material).
+  function bindSuggest(input, box, onPick) {
+    if (!input || !box) return;
+    let list = [];
+    const show = () => {
+      list = findMaterials(input.value);
+      box.innerHTML = suggestHTML(list);
+      box.hidden = !list.length;
+    };
+    input.addEventListener("input", show);
+    input.addEventListener("focus", () => { if (input.value.trim()) show(); });
+    input.addEventListener("blur", () => setTimeout(() => { box.hidden = true; }, 200));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") box.hidden = true;
+      if (e.key === "Enter" && !box.hidden && list.length) { e.preventDefault(); box.hidden = true; onPick(list[0]); }
+    });
+    box.addEventListener("mousedown", (e) => e.preventDefault()); // keep the keyboard open while choosing
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-sg]");
+      if (!b) return;
+      box.hidden = true;
+      onPick(list[+b.dataset.sg]);
+    });
   }
 
   let toastTimer;
@@ -182,7 +314,7 @@
     $('meta[name="theme-color"]').setAttribute("content", a.c);
     if (window.AndroidBridge) window.AndroidBridge.setThemeColor(a.c);
     const name = state.profile.name.trim();
-    $("#greeting").textContent = name ? `أهلاً ${name.split(/\s+/)[0]} 👋` : "ملاحظاتك وطلبات الخامات في مكان واحد";
+    $("#greeting").textContent = name ? `أهلاً ${name.split(/\s+/)[0]} 👋` : "ملاحظات وطلبات خامات السباكة في مكان واحد";
   }
 
   // ---------- Navigation ----------
@@ -203,7 +335,8 @@
   function refreshFab() {
     const fab = $("#fab");
     fab.hidden = currentView === "profile" || (currentView === "stock" && !window.KeepStock?.fabVisible());
-    fab.setAttribute("aria-label", { notes: "ملاحظة جديدة", requests: "طلب خامات جديد", stock: "صنف جديد في المخزن" }[currentView] || "إضافة");
+    const labels = { notes: "ملاحظة جديدة", requests: requestsMode === "catalog" ? "خامة جديدة في قائمة الصرف" : "طلب خامات جديد", stock: "صنف جديد في المخزن" };
+    fab.setAttribute("aria-label", labels[currentView] || "إضافة");
   }
 
   // ---------- Notes ----------
@@ -219,7 +352,7 @@
       fBox.innerHTML = opts.map(([k, l]) => `<button class="chip ${k === notesFilter ? "active" : ""}" data-f="${esc(k)}">${esc(l)}</button>`).join("");
     } else fBox.innerHTML = "";
 
-    $("#categories-list").innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
+    $("#categories-list").innerHTML = [...new Set([...cats, ...NOTE_CATEGORIES])].map((c) => `<option value="${esc(c)}">`).join("");
 
     const list = filteredNotes(q);
     const box = $("#notes-list");
@@ -328,12 +461,12 @@
     } else fBox.innerHTML = "";
 
     // suggestions from history
-    const mats = new Set(), units = new Set(DEFAULT_UNITS), recips = new Set();
+    const units = new Set(DEFAULT_UNITS), recips = new Set();
+    state.catalog.forEach((it) => { if (it.unit) units.add(it.unit); });
     state.requests.forEach((r) => {
       if (r.to) recips.add(r.to);
-      (r.items || []).forEach((it) => { if (it.name) mats.add(it.name); if (it.unit) units.add(it.unit); });
+      (r.items || []).forEach((it) => { if (it.unit) units.add(it.unit); });
     });
-    $("#materials-list").innerHTML = [...mats].map((m) => `<option value="${esc(m)}">`).join("");
     $("#units-list").innerHTML = [...units].map((m) => `<option value="${esc(m)}">`).join("");
     $("#recipients-list").innerHTML = [...recips].map((m) => `<option value="${esc(m)}">`).join("");
 
@@ -341,7 +474,7 @@
       .filter((r) => {
         if (requestsFilter !== "all" && r.status !== requestsFilter) return false;
         if (!q) return true;
-        return [r.number, r.title, r.to, r.notes, ...(r.items || []).map((i) => i.name + " " + i.spec)]
+        return [r.number, r.title, r.to, r.notes, ...(r.items || []).map((i) => i.name + " " + (i.code || "") + " " + i.spec)]
           .some((s) => (s || "").toLowerCase().includes(q));
       })
       .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.createdAt || 0) - (a.createdAt || 0));
@@ -390,10 +523,12 @@
           </div>
         </div>
         <div class="mat-grid">
-          <label class="field name"><span>اسم الخامة *</span><input data-k="name" list="materials-list" value="${esc(it.name)}" placeholder="مثال: أسمنت بورتلاندي"></label>
+          <label class="field name"><span>اسم الخامة * <em class="muted">(اكتب الاسم أو الكود واختار)</em></span><input data-k="name" autocomplete="off" value="${esc(it.name)}" placeholder="مثال: ماسورة PPR 25 مم"></label>
+          <div class="suggest" hidden></div>
+          <label class="field"><span>كود المخزن</span><input data-k="code" dir="ltr" autocomplete="off" value="${esc(it.code || "")}" placeholder="—"></label>
           <label class="field"><span>الكمية</span><input data-k="qty" inputmode="decimal" value="${esc(it.qty)}" placeholder="0"></label>
-          <label class="field"><span>الوحدة</span><input data-k="unit" list="units-list" value="${esc(it.unit)}" placeholder="شيكارة"></label>
-          <label class="field full"><span>التوصيف / المواصفات</span><textarea data-k="spec" rows="2" placeholder="المقاس، النوع، الماركة، اللون، الدرجة…">${esc(it.spec)}</textarea></label>
+          <label class="field"><span>الوحدة</span><input data-k="unit" list="units-list" value="${esc(it.unit)}" placeholder="قطعة"></label>
+          <label class="field full"><span>التوصيف / المواصفات</span><textarea data-k="spec" rows="2" placeholder="المقاس، الضغط، النوع، الماركة…">${esc(it.spec)}</textarea></label>
         </div>
         <div class="mat-photo">
           ${img ? `<img src="${img}" alt="صورة الخامة">` : ""}
@@ -411,13 +546,22 @@
   function renderItems(focusLast = false) {
     const box = $("#items-list");
     box.innerHTML = draftItems.map(itemRowHTML).join("");
+    $$(".mat-item", box).forEach((row) => {
+      const i = +row.dataset.i;
+      bindSuggest($('input[data-k="name"]', row), $(".suggest", row), (m) => {
+        Object.assign(draftItems[i], { name: m.name, code: m.code || "", unit: m.unit || draftItems[i].unit, spec: m.spec || "" });
+        renderItems();
+        const q = $(`.mat-item[data-i="${i}"] input[data-k="qty"]`, box);
+        q?.focus();
+      });
+    });
     $("#items-count").textContent = draftItems.length ? draftItems.length : "";
     if (focusLast) {
       const inputs = $$('input[data-k="name"]', box);
       inputs[inputs.length - 1]?.focus();
     }
   }
-  const blankItem = () => ({ name: "", qty: "", unit: "", spec: "", imageId: "" });
+  const blankItem = () => ({ name: "", code: "", qty: "", unit: "", spec: "", imageId: "" });
 
   function openRequest(id, template) {
     editingRequestId = id || null;
@@ -448,7 +592,7 @@
       return null;
     }
     const items = draftItems
-      .map((it) => ({ name: it.name.trim(), qty: String(it.qty).trim(), unit: it.unit.trim(), spec: it.spec.replace(/\s+$/, ""), imageId: it.imageId || "" }))
+      .map((it) => ({ name: it.name.trim(), code: String(it.code || "").trim(), qty: String(it.qty).trim(), unit: (it.unit || "").trim(), spec: (it.spec || "").replace(/\s+$/, ""), imageId: it.imageId || "" }))
       .filter((it) => it.name || it.qty || it.spec || it.imageId);
     if (!items.length) {
       toast("أضف خامة واحدة على الأقل");
@@ -487,6 +631,144 @@
     renderRequests();
     gcImages();
     return req;
+  }
+
+  // ---------- قائمة الصرف (materials catalog) ----------
+  function setRequestsMode(mode) {
+    requestsMode = mode;
+    $$("#req-seg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+    $("#req-pane").hidden = mode !== "requests";
+    $("#cat-pane").hidden = mode !== "catalog";
+    if (mode === "catalog") renderCatalog();
+    refreshFab();
+  }
+
+  function catalogCats() {
+    return [...new Set(state.catalog.map((c) => c.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
+  }
+  function filteredCatalog() {
+    const q = norm($("#catalog-search").value);
+    const toks = q ? q.split(" ") : [];
+    return state.catalog
+      .filter((c) => {
+        if (catalogFilter !== "all" && c.category !== catalogFilter) return false;
+        if (!toks.length) return true;
+        const hay = norm(`${c.name} ${c.code} ${c.spec} ${c.category}`);
+        return toks.every((t) => hay.includes(t));
+      })
+      .sort((a, b) => (a.category || "").localeCompare(b.category || "", "ar") || a.name.localeCompare(b.name, "ar"));
+  }
+
+  function renderCatalog() {
+    $("#cat-count").textContent = state.catalog.length || "";
+    const cats = catalogCats();
+    if (catalogFilter !== "all" && !cats.includes(catalogFilter)) catalogFilter = "all";
+    $("#catalog-filters").innerHTML = state.catalog.length
+      ? [["all", "الكل"], ...cats.map((c) => [c, c])].map(([k, l]) => `<button class="chip ${k === catalogFilter ? "active" : ""}" data-f="${esc(k)}">${esc(l)}</button>`).join("")
+      : "";
+    const box = $("#catalog-list");
+    const tools = `
+      <div class="cat-tools">
+        <button type="button" class="btn ghost sm" data-cat-act="starter">+ خامات سباكة جاهزة</button>
+        ${state.requests.length ? '<button type="button" class="btn ghost sm" data-cat-act="history">+ من طلباتي القديمة</button>' : ""}
+      </div>`;
+    if (!state.catalog.length) {
+      box.innerHTML = `
+        <div class="empty">
+          ${emptyState("قائمة الصرف فاضية", "سجّل هنا الخامات اللي بتصرفها بالاسم والكود والتوصيف. ولما تعمل طلب خامات واكتب أول حروف من الاسم أو الكود، هتظهرلك تختار منها وتتملى لوحدها.", "box").replace(/^\s*<div class="empty">|<\/div>\s*$/g, "")}
+          <div class="cat-start">
+            <button type="button" class="btn primary" data-cat-act="starter">ابدأ بقائمة خامات سباكة جاهزة (${PLUMBING_STARTER.length} صنف)</button>
+            ${state.requests.length ? '<button type="button" class="btn ghost" data-cat-act="history">استورد الخامات من طلباتي القديمة</button>' : ""}
+            <p class="muted small">أو اضغط + وضيف خامة خامة. تقدر تعدّل أي حاجة وتحط أكواد المخزن بتاعتك.</p>
+          </div>
+        </div>`;
+      return;
+    }
+    const list = filteredCatalog();
+    if (!list.length) {
+      box.innerHTML = emptyState("مفيش نتايج", "جرّب كلمة بحث أو تصنيف تاني.", "search") + tools;
+      return;
+    }
+    let lastCat = null;
+    box.innerHTML = list.map((c) => {
+      const head = catalogFilter === "all" && c.category !== lastCat ? `<div class="cat-group">${esc(c.category || "بدون تصنيف")}</div>` : "";
+      lastCat = c.category;
+      return `${head}
+        <button class="card item-card cat-card" data-id="${esc(c.id)}">
+          <div class="row">
+            <h3>${esc(c.name)}</h3>
+            ${c.code ? `<span class="code-pill" dir="ltr">${esc(c.code)}</span>` : '<span class="code-pill empty">بدون كود</span>'}
+          </div>
+          ${c.spec || c.unit ? `<div class="meta">${c.spec ? `<span>${esc(c.spec)}</span>` : ""}${c.unit ? `<span>الوحدة: ${esc(c.unit)}</span>` : ""}</div>` : ""}
+        </button>`;
+    }).join("") + tools;
+  }
+
+  function openCatalogItem(id, prefill) {
+    editingCatalogId = id || null;
+    const c = id ? state.catalog.find((x) => x.id === id) : prefill || {};
+    const f = $("#cat-form");
+    f.reset();
+    ["name", "code", "unit", "category", "spec"].forEach((k) => (f[k].value = c?.[k] || ""));
+    $("#cat-cats").innerHTML = [...new Set([...catalogCats(), ...PLUMBING_STARTER.map((x) => x[0])])].map((x) => `<option value="${esc(x)}">`).join("");
+    $("#cat-dialog-title").textContent = id ? "تعديل خامة" : "خامة جديدة في قائمة الصرف";
+    $('#cat-form [data-action="delete"]').hidden = !id;
+    $("#cat-dialog").showModal();
+    if (!id && !TOUCH) f.name.focus();
+  }
+
+  function saveCatalogFromForm() {
+    const f = $("#cat-form");
+    const data = {
+      name: f.name.value.trim(), code: f.code.value.trim(), unit: f.unit.value.trim(),
+      category: f.category.value.trim(), spec: f.spec.value.replace(/\s+$/, ""),
+    };
+    if (!data.name) { f.name.focus(); toast("اكتب اسم الخامة"); return false; }
+    const others = state.catalog.filter((x) => x.id !== editingCatalogId);
+    const sameCode = data.code && others.find((x) => norm(x.code) === norm(data.code));
+    if (sameCode && !confirm(`الكود ${data.code} مستخدم لـ «${sameCode.name}». تكمل برضه؟`)) return false;
+    const sameName = !data.code && others.find((x) => norm(x.name) === norm(data.name) && !x.code);
+    if (sameName && !confirm(`«${data.name}» موجودة في القائمة. تضيفها تاني؟`)) return false;
+    if (editingCatalogId) Object.assign(state.catalog.find((x) => x.id === editingCatalogId), data, { updatedAt: Date.now() });
+    else state.catalog.push({ id: uid(), ...data, createdAt: Date.now() });
+    if (!save()) return false;
+    renderCatalog();
+    renderRequests();
+    return true;
+  }
+
+  function addToCatalog(entries) {
+    const have = new Set(state.catalog.map((c) => norm(c.name) + "|" + norm(c.code)));
+    let added = 0;
+    entries.forEach((e) => {
+      const key = norm(e.name) + "|" + norm(e.code);
+      if (!e.name || have.has(key)) return;
+      have.add(key);
+      state.catalog.push({ id: uid(), name: e.name, code: e.code || "", unit: e.unit || "", category: e.category || "", spec: e.spec || "", createdAt: Date.now() });
+      added++;
+    });
+    if (added && !save()) return 0;
+    renderCatalog();
+    renderRequests();
+    return added;
+  }
+
+  function catalogDocHTML(list, profile = state.profile) {
+    const groups = new Map();
+    list.forEach((c) => {
+      const k = c.category || "بدون تصنيف";
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push({ ...c, spec: [c.spec, c.unit ? `الوحدة: ${c.unit}` : ""].filter(Boolean).join(" — ") });
+    });
+    const inner = `
+      ${docHeader(profile)}
+      ${docTitle("قائمة الصرف", [["عدد الأصناف", String(list.length)], ["التاريخ", fmtDate(todayISO())]])}
+      <div style="height:14px"></div>
+      ${[...groups].map(([cat, items]) => `
+        <div class="x-sec" data-keep-next><div class="t">${esc(cat)}</div><div class="rule"></div><div class="count">${items.length} صنف</div></div>
+        ${itemsListHTML(items, { noQty: true })}
+        <div style="height:18px"></div>`).join("")}`;
+    return wrapDoc(inner, profile);
   }
 
   // ---------- Profile ----------
@@ -636,18 +918,20 @@
   const num2 = (i) => String(i + 1).padStart(2, "0");
   const qtyHTML = (it) => `<span class="n">${esc(fmtQty(it.qty)) || "—"}</span>${it.unit ? ` <span class="u">${esc(it.unit)}</span>` : ""}`;
 
-  // Without photos: an elegant numbered list.
-  function itemsListHTML(items) {
+  // Without photos: an elegant numbered list (with a code column when any item has a warehouse code).
+  function itemsListHTML(items, { noQty = false } = {}) {
+    const withCode = items.some((it) => it.code);
     return `
-      <div class="x-list-head" data-keep-next><div class="c-n">#</div><div class="c-d">الخامة والتوصيف</div><div class="c-q">الكمية</div></div>
+      <div class="x-list-head" data-keep-next><div class="c-n">#</div>${withCode ? '<div class="c-c">الكود</div>' : ""}<div class="c-d">الخامة والتوصيف</div>${noQty ? "" : '<div class="c-q">الكمية</div>'}</div>
       <div class="x-list">${items.map((it, i) => `
         <div class="x-row" data-keep>
           <div class="x-num">${num2(i)}</div>
+          ${withCode ? `<div class="x-code">${it.code ? `<span class="x-cpill"><bdi>${esc(it.code)}</bdi></span>` : '<span class="x-cnone">—</span>'}</div>` : ""}
           <div class="x-desc">
             <div class="x-iname">${esc(it.name)}</div>
             ${it.spec ? `<div class="x-spec">${esc(it.spec)}</div>` : ""}
           </div>
-          <div class="x-qty"><div class="x-qpill">${qtyHTML(it)}</div></div>
+          ${noQty ? "" : `<div class="x-qty"><div class="x-qpill">${qtyHTML(it)}</div></div>`}
         </div>`).join("")}
       </div>`;
   }
@@ -661,6 +945,7 @@
           ${img ? `<img class="x-ph" src="${img}" alt="">` : `<div class="x-ph x-ph-empty"><div class="big">${num2(i)}</div><div class="small">بدون صورة</div></div>`}
           ${img ? `<div class="x-badge">${num2(i)}</div>` : ""}
           <div class="x-body">
+            ${it.code ? `<div class="x-icode">كود المخزن: <bdi>${esc(it.code)}</bdi></div>` : ""}
             <div class="x-iname">${esc(it.name)}</div>
             ${it.spec ? `<div class="x-spec">${esc(it.spec)}</div>` : ""}
             <div class="x-grow"></div>
@@ -726,12 +1011,13 @@
 
   function sampleDoc(profile) {
     return requestDocHTML({
-      number: "REQ-0000-001", title: "مثال: تشطيب الدور الثالث", to: "إدارة المشتريات", status: "draft",
+      number: "REQ-0000-001", title: "مثال: تأسيس سباكة حمام الدور الثالث", to: "المخزن", status: "draft",
       date: todayISO(), neededBy: "", notes: "هذا مثال لمعاينة شكل الملف فقط.",
       items: [
-        { name: "أسمنت بورتلاندي", qty: "50", unit: "شيكارة", spec: "مقاوم للأملاح — وزن 50 كجم" },
-        { name: "حديد تسليح", qty: "2.5", unit: "طن", spec: "قطر 12 مم — درجة 52" },
-        { name: "دهان بلاستيك", qty: "6", unit: "جالون", spec: "لون أبيض مطفي — داخلي" },
+        { name: "ماسورة PPR 25 مم", code: "PPR-25", qty: "12", unit: "ماسورة", spec: "PN20 — طول 4 متر" },
+        { name: "كوع PPR 25 مم", code: "PPR-E25", qty: "30", unit: "قطعة", spec: "90 درجة" },
+        { name: "محبس دفن PPR 25 مم", code: "VLV-25", qty: "4", unit: "قطعة", spec: "" },
+        { name: "ماسورة صرف PVC 4 بوصة (110 مم)", code: "DR-110", qty: "3", unit: "ماسورة", spec: "طول 4 متر" },
       ],
     }, profile);
   }
@@ -899,6 +1185,7 @@
           profile: { ...d.profile, ...(data.profile || {}) },
           notes: Array.isArray(data.notes) ? data.notes : [],
           requests: Array.isArray(data.requests) ? data.requests : [],
+          catalog: Array.isArray(data.catalog) ? data.catalog : [],
         };
         for (const [id, src] of Object.entries(data.images || {})) {
           if (typeof src === "string" && src.startsWith("data:image/")) await putImage(id, src);
@@ -929,6 +1216,7 @@
   function renderAll() {
     renderNotes();
     renderRequests();
+    renderCatalog();
   }
 
   // ---------- Events ----------
@@ -937,6 +1225,7 @@
     $("#fab").addEventListener("click", () => {
       if (currentView === "notes") openNote();
       else if (currentView === "stock") window.KeepStock?.fab();
+      else if (requestsMode === "catalog") openCatalogItem();
       else openRequest();
     });
 
@@ -982,6 +1271,58 @@
       if (!list.length) return toast("لا توجد ملاحظات للتصدير");
       requireProfileName();
       openPreview(notesDocHTML(list), safeFilename(`work-notes-${todayISO()}`), "ملاحظات العمل");
+    });
+
+    // قائمة الصرف
+    $("#req-seg").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mode]");
+      if (b) setRequestsMode(b.dataset.mode);
+    });
+    $("#catalog-search").addEventListener("input", renderCatalog);
+    $("#catalog-filters").addEventListener("click", (e) => {
+      const c = e.target.closest(".chip");
+      if (!c) return;
+      catalogFilter = c.dataset.f;
+      renderCatalog();
+    });
+    $("#catalog-list").addEventListener("click", (e) => {
+      const act = e.target.closest("[data-cat-act]")?.dataset.catAct;
+      if (act === "starter") {
+        const n = addToCatalog(PLUMBING_STARTER.map(([category, name, unit, spec]) => ({ category, name, unit, spec })));
+        toast(n ? `اتضاف ${n} صنف ✔ — عدّل وحط أكواد المخزن بتاعتك` : "كل الخامات الجاهزة موجودة بالفعل");
+        return;
+      }
+      if (act === "history") {
+        const items = [];
+        state.requests.forEach((r) => (r.items || []).forEach((it) => items.push(it)));
+        const n = addToCatalog(items);
+        toast(n ? `اتضاف ${n} صنف من طلباتك ✔` : "كل خامات طلباتك موجودة بالفعل");
+        return;
+      }
+      const card = e.target.closest(".cat-card");
+      if (card) openCatalogItem(card.dataset.id);
+    });
+    $("#catalog-pdf").addEventListener("click", () => {
+      const list = filteredCatalog();
+      if (!list.length) return toast("قائمة الصرف فاضية");
+      requireProfileName();
+      openPreview(catalogDocHTML(list), safeFilename(`materials-list-${todayISO()}`), "قائمة الصرف");
+    });
+    $("#cat-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (saveCatalogFromForm()) {
+        $("#cat-dialog").close();
+        toast("تم الحفظ في قائمة الصرف ✔");
+      }
+    });
+    $('#cat-form [data-action="delete"]').addEventListener("click", () => {
+      const c = state.catalog.find((x) => x.id === editingCatalogId);
+      if (!c || !confirm(`حذف «${c.name}» من قائمة الصرف؟`)) return;
+      state.catalog = state.catalog.filter((x) => x.id !== editingCatalogId);
+      save();
+      renderCatalog();
+      $("#cat-dialog").close();
+      toast("اتحذفت من قائمة الصرف");
     });
 
     // requests
@@ -1169,10 +1510,10 @@
   window.KeepApp = {
     $, $$, esc, toast, busy, fmtQty, fmtDate, todayISO, safeFilename, resizeImage, emptyState, TOUCH,
     showView, refreshFab, openRequest, openPreview, requireProfileName,
-    docHeader, docTitle, wrapDoc, itemsListHTML,
+    docHeader, docTitle, wrapDoc, itemsListHTML, bindSuggest, findMaterials, DEFAULT_UNITS,
     get state() { return state; },
   };
 
   // expose for testing
-  window.__keep = { get state() { return state; }, images, requestDocHTML, notesDocHTML, docFooterHTML, putImage };
+  window.__keep = { get state() { return state; }, images, findMaterials, catalogDocHTML, requestDocHTML, notesDocHTML, docFooterHTML, putImage };
 })();

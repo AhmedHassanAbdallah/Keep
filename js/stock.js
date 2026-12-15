@@ -289,7 +289,7 @@
         if (filter === "need" && !needs(it)) return false;
         if (filter.startsWith("cat:") && it.category !== filter.slice(4)) return false;
         if (!q) return true;
-        return [it.name, it.spec, it.category, it.location].some((s) => String(s || "").toLowerCase().includes(q));
+        return [it.name, it.code, it.spec, it.category, it.location].some((s) => String(s || "").toLowerCase().includes(q));
       })
       .sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
   }
@@ -310,7 +310,7 @@
         <div class="sc-thumb">${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : `<span>${esc(String(it.name || "?").trim().charAt(0))}</span>`}</div>
         <div class="sc-main">
           <h3>${esc(it.name)}</h3>
-          ${sub ? `<div class="sc-sub">${esc(sub)}</div>` : ""}
+          ${sub || it.code ? `<div class="sc-sub">${it.code ? `<span class="code-pill" dir="ltr">${esc(it.code)}</span> ` : ""}${esc(sub)}</div>` : ""}
           <div class="sc-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
           <div class="sc-min">الحد الأدنى: ${esc(qtyU(min, it.unit))}${label ? ` <span class="st-tag ${st}">${label}</span>` : ""}</div>
         </div>
@@ -443,6 +443,7 @@
     const [st, label] = statusOf(it);
     const owner = isOwner();
     const facts = [
+      it.code ? ["كود المخزن", it.code] : null,
       ["الحد الأدنى", qtyU(it.min || 0, it.unit)],
       it.category ? ["التصنيف", it.category] : null,
       it.location ? ["مكانها", it.location] : null,
@@ -577,13 +578,17 @@
       title: it ? "تعديل الصنف" : "صنف جديد في المخزن",
       body: `
         <form id="st-edit-form" autocomplete="off">
-          <label class="field"><span>اسم الخامة *</span><input name="name" required maxlength="120" value="${esc(it?.name || "")}" placeholder="مثال: أسمنت بورتلاندي"></label>
-          <label class="field"><span>التوصيف</span><input name="spec" maxlength="200" value="${esc(it?.spec || "")}" placeholder="مثال: مقاوم للأملاح — 50 كجم"></label>
+          <label class="field"><span>اسم الخامة * <em class="muted">(اكتب واختار من قائمة الصرف)</em></span><input name="name" required maxlength="120" value="${esc(it?.name || "")}" placeholder="مثال: كوع PPR 25 مم"></label>
+          <div class="suggest" hidden></div>
+          <div class="grid2">
+            <label class="field"><span>كود المخزن</span><input name="code" dir="ltr" maxlength="40" value="${esc(it?.code || "")}" placeholder="PPR-E25"></label>
+            <label class="field"><span>التوصيف</span><input name="spec" maxlength="200" value="${esc(it?.spec || "")}" placeholder="مثال: أبيض — PN20"></label>
+          </div>
           <div class="grid2">
             ${it ? "" : `<label class="field"><span>الكمية الموجودة دلوقتي *</span><input name="qty" inputmode="decimal" dir="ltr" required placeholder="0"></label>`}
-            <label class="field"><span>الوحدة</span><input name="unit" list="units-list" maxlength="30" value="${esc(it?.unit || "")}" placeholder="شيكارة، متر، قطعة…"></label>
+            <label class="field"><span>الوحدة</span><input name="unit" list="units-list" maxlength="30" value="${esc(it?.unit || "")}" placeholder="قطعة، متر، ماسورة…"></label>
             <label class="field"><span>الحد الأدنى (نبّهني لما توصل له) *</span><input name="min" inputmode="decimal" dir="ltr" required value="${it ? esc(String(it.min ?? 0)) : ""}" placeholder="مثال: 5"></label>
-            <label class="field"><span>التصنيف</span><input name="category" list="st-cats" maxlength="40" value="${esc(it?.category || "")}" placeholder="مثال: كهرباء، سباكة…"></label>
+            <label class="field"><span>التصنيف</span><input name="category" list="st-cats" maxlength="40" value="${esc(it?.category || "")}" placeholder="مثال: مواسير، وصلات، محابس…"></label>
             <label class="field"><span>مكانها في المخزن</span><input name="location" maxlength="60" value="${esc(it?.location || "")}" placeholder="مثال: رف 3"></label>
           </div>
           <datalist id="st-cats">${cats.map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
@@ -608,6 +613,14 @@
       catch { toast("تعذّر قراءة الصورة"); }
     });
     const f = $("#st-edit-form", d);
+    A.bindSuggest?.(f.name, $(".suggest", f), (m) => {
+      f.name.value = m.name;
+      if (m.code) f.code.value = m.code;
+      if (m.spec) f.spec.value = m.spec;
+      if (m.unit) f.unit.value = m.unit;
+      if (m.category && !f.category.value) f.category.value = m.category;
+      (f.qty || f.min).focus();
+    });
     if (!it && !A.TOUCH) f.name.focus();
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -616,7 +629,7 @@
       if (isNaN(qty) || qty < 0) { toast("اكتب الكمية صح"); return; }
       if (isNaN(min) || min < 0) { toast("اكتب الحد الأدنى صح"); return; }
       const data = {
-        name: f.name.value.trim(), spec: f.spec.value.trim(), unit: f.unit.value.trim(),
+        name: f.name.value.trim(), code: f.code.value.trim(), spec: f.spec.value.trim(), unit: f.unit.value.trim(),
         category: f.category.value.trim(), location: f.location.value.trim(), min: round(min),
       };
       if (!data.name) { toast("اكتب اسم الخامة"); return; }
@@ -719,7 +732,7 @@
     A.openRequest(null, {
       title: `توريد خامات للمخزن — ${ws?.name || ""}`.trim(),
       to: "", notes: "الكميات مقترحة على أساس الحد الأدنى لكل خامة — عدّلها حسب الحاجة.",
-      items: low.map((it) => ({ name: it.name, qty: suggest(it), unit: it.unit || "", spec: [it.spec, `الموجود ${qtyU(it.qty, it.unit)}`].filter(Boolean).join(" — "), imageId: "" })),
+      items: low.map((it) => ({ name: it.name, code: it.code || "", qty: suggest(it), unit: it.unit || "", spec: [it.spec, `الموجود ${qtyU(it.qty, it.unit)}`].filter(Boolean).join(" — "), imageId: "" })),
     });
     toast("راجع الطلب واحفظه");
   }
@@ -729,7 +742,7 @@
     A.requireProfileName();
     const sorted = items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
     const low = sorted.filter(needs);
-    const row = (it) => ({ name: it.name, qty: fmtQty(it.qty), unit: it.unit, spec: [it.spec, `الحد الأدنى ${qtyU(it.min || 0, it.unit)}`, it.location ? `المكان: ${it.location}` : "", isOut(it) ? "خلصت" : isLow(it) ? "قربت تخلص" : ""].filter(Boolean).join(" — ") });
+    const row = (it) => ({ name: it.name, code: it.code || "", qty: fmtQty(it.qty), unit: it.unit, spec: [it.spec, `الحد الأدنى ${qtyU(it.min || 0, it.unit)}`, it.location ? `المكان: ${it.location}` : "", isOut(it) ? "خلصت" : isLow(it) ? "قربت تخلص" : ""].filter(Boolean).join(" — ") });
     const sec = (t, n) => `<div class="x-sec" data-keep-next><div class="t">${esc(t)}</div><div class="rule"></div><div class="count">${n} صنف</div></div>`;
     const p = A.state.profile;
     const inner = `
@@ -1233,6 +1246,7 @@
       if (isOwner()) openEdit();
     },
     fabVisible: () => connected() && isOwner(),
+    stockItems: () => (connected() ? items : []),
     onShow() { render(); },
   };
   // Android: a tap on a low-stock notification opens the stock tab on the items that need restocking.
