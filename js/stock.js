@@ -135,7 +135,7 @@
     if (c === "auth/unauthorized-domain") return "ضيف الموقع ده في Firebase ← Authentication ← Settings ← Authorized domains";
     if (c === "auth/popup-blocked") return "المتصفح منع نافذة جوجل — اسمح بالنوافذ وجرّب تاني";
     if (c === "auth/account-exists-with-different-credential") return "الإيميل ده متسجّل بطريقة تانية — ادخل بالإيميل وكلمة السر";
-    if (c === "email-taken") return "الإيميل ده متضاف في ورشة تانية — لازم صاحبها يشيله الأول";
+    if (c === "email-taken") return "مش مسموح — يا إما الإيميل ده متضاف في ورشة تانية، يا إما قواعد Firestore الجديدة لسه متنشرتش في Firebase";
     if (c === "short") return "الكمية دي أكبر من الموجود في المخزن";
     if (c === "gone") return "الصنف ده اتمسح من المخزن";
     return "حصلت مشكلة: " + (e?.message || c || "غير معروفة");
@@ -1039,7 +1039,14 @@
         saveCfg();
       }
     }
-    if (await joinByEmail(false)) return;
+    try {
+      if (await joinByEmail(false)) return;
+    } catch (e) {
+      // Not added anywhere (or the project still has older rules): carry on to the choice screen,
+      // so an owner can still open their own workshop.
+      if (!String(e?.code).endsWith("permission-denied")) throw e;
+      console.warn("email lookup refused", e);
+    }
     render();
     waitForAccess();
   }
@@ -1047,6 +1054,7 @@
   async function doGoogle() {
     const u = await guarded(signInGoogle);
     if (u) await guarded(() => afterSignIn(u));
+    render(); // signed in even if a later step failed: show the right screen
   }
 
   function openEmailSignIn() {
@@ -1091,6 +1099,7 @@
       if (!u) return;
       d.close();
       await guarded(() => afterSignIn(u));
+      render();
     });
   }
 
