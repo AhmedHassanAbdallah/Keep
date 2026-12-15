@@ -3,11 +3,12 @@ rules_version = '2';
 // قواعد الحماية لمخزن الورشة — انسخها كما هي في Firebase Console ← Firestore ← Rules
 //
 // workshops/{wid}                 الورشة (الاسم وصاحبها)
-// workshops/{wid}/private/join     كود الانضمام (صاحب الورشة بس يشوفه)
+// workshops/{wid}/allowed/{email}  إيميلات جوجل اللي صاحب الورشة ضافها (العمال)
 // workshops/{wid}/members/{uid}    الأعضاء: owner أو worker
 // workshops/{wid}/items/{id}       الخامات: الكمية والحد الأدنى
 // workshops/{wid}/moves/{id}       سجل الحركة: سحب / توريد / جرد
 // users/{uid}                      يفتكر ورشة صاحب الحساب لما يدخل من جهاز تاني
+// access/{email}                   الإيميل ده متضاف في أنهي ورشة (العامل يدخل عليها لوحده)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -17,9 +18,28 @@ service cloud.firestore {
     function isMember(wid) { return signedIn() && exists(memberPath(wid, request.auth.uid)); }
     function isOwner(wid) { return signedIn() && get(ws(wid)).data.ownerUid == request.auth.uid; }
     function goodName(s, max) { return s is string && s.size() > 0 && s.size() <= max; }
+    // The signed-in person's Google (verified) email, lower-cased.
+    function myEmail() { return request.auth.token.get('email_verified', false) == true ? request.auth.token.get('email', '').lower() : ''; }
+    function goodEmail(e) { return e is string && e == e.lower() && e.matches('[^@ ]+@[^@ ]+[.][^@ ]+') && e.size() <= 120; }
 
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Which workshop an email was added to: the person reads only their own entry.
+    match /access/{email} {
+      allow get: if signedIn() && myEmail() == email;
+      allow list: if false;
+      allow create: if signedIn() && goodEmail(email)
+        && request.resource.data.keys().hasOnly(['wid', 'by', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && isOwner(request.resource.data.wid);
+      // An owner can't take over an email that another workshop added.
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['wid', 'by', 'at'])
+        && request.resource.data.by == request.auth.uid
+        && isOwner(resource.data.wid) && isOwner(request.resource.data.wid);
+      allow delete: if signedIn() && (resource == null || isOwner(resource.data.wid) || myEmail() == email);
     }
 
     match /workshops/{wid} {
@@ -36,27 +56,26 @@ service cloud.firestore {
         && goodName(request.resource.data.name, 80);
       allow delete: if false;
 
-      match /private/{docId} {
+      // The Google emails the owner added: those people join just by signing in.
+      match /allowed/{email} {
         allow read: if isOwner(wid);
-        allow create, update: if signedIn()
-          && getAfter(ws(wid)).data.ownerUid == request.auth.uid
-          && docId == 'join'
-          && request.resource.data.keys().hasOnly(['code'])
-          && request.resource.data.code is string
-          && request.resource.data.code.size() >= 6;
-        allow delete: if false;
+        allow create, update: if isOwner(wid) && goodEmail(email)
+          && request.resource.data.keys().hasOnly(['at']);
+        allow delete: if isOwner(wid) || (signedIn() && myEmail() == email);
       }
 
       match /members/{uid} {
         allow read: if isMember(wid);
-        // Join: the owner while creating the workshop, or anyone holding the current join code.
+        // Join: the owner while creating the workshop, or a person whose Google email the owner added.
         allow create: if signedIn() && uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['name', 'role', 'code', 'joinedAt', 'notify'])
+          && request.resource.data.keys().hasOnly(['name', 'role', 'email', 'joinedAt', 'notify'])
           && goodName(request.resource.data.name, 60)
           && (
             (request.resource.data.role == 'owner' && getAfter(ws(wid)).data.ownerUid == request.auth.uid)
             || (request.resource.data.role == 'worker'
-                && request.resource.data.code == get(/databases/$(database)/documents/workshops/$(wid)/private/join).data.code)
+                && myEmail() != ''
+                && request.resource.data.email == myEmail()
+                && exists(/databases/$(database)/documents/workshops/$(wid)/allowed/$(myEmail())))
           );
         // Members may rename themselves and switch their own alerts on or off, nothing else.
         allow update: if signedIn() && uid == request.auth.uid

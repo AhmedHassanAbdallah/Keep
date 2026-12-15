@@ -48,6 +48,7 @@
   let me = null;        // my member doc
   let items = [];
   let members = [];
+  let allowed = [];     // owner: the Google emails added to the workshop
   let fromCache = false;
   let unsubs = [];
   let filter = "all";
@@ -90,25 +91,33 @@
       members = s.docs.map((d) => ({ uid: d.id, ...d.data() }));
       if ($("#st-settings")?.open) renderSettings();
     }, () => {}));
+    if (ws?.ownerUid === user.uid) {
+      unsubs.push(fb.onSnapshot(fb.collection(db, P("allowed")), (s) => {
+        allowed = s.docs.map((d) => d.id);
+        if ($("#st-settings")?.open) renderSettings();
+      }, () => {}));
+    }
+    stopWaiting();
     syncWatch();
     render();
   }
 
   function removed() {
     stopListening();
-    me = null; ws = null; items = [];
+    me = null; ws = null; items = []; allowed = [];
     cfg.wid = ""; saveCfg();
     if (user) fb.setDoc(fb.doc(db, "users", user.uid), { wid: "" }).catch(() => {});
     if (NATIVE?.stockWatch) NATIVE.stockWatch("");
     $$("dialog[open]").forEach((d) => d.id?.startsWith("st-") && d.close());
     render();
+    waitForAccess();
     toast("اتشالت من الورشة دي");
   }
 
   // ---------- Errors ----------
   function errMsg(e) {
     const c = String(e?.code || "");
-    if (c === "not-member" || c.endsWith("permission-denied")) return "مش مسموح — يمكن الكود اتغيّر أو اتشلت من الورشة";
+    if (c === "not-member" || c.endsWith("permission-denied")) return "مش مسموح — يمكن صاحب الورشة شالك من الورشة";
     if (c === "auth/operation-not-allowed" || c === "auth/admin-restricted-operation") return "فعّل طريقة الدخول دي من Firebase ← Authentication ← Sign-in method";
     if (c === "auth/email-already-in-use") return "الإيميل ده عليه حساب بالفعل — اختار «عندي حساب»";
     if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-login-credentials"].includes(c)) return "الإيميل أو كلمة السر غلط";
@@ -126,6 +135,7 @@
     if (c === "auth/unauthorized-domain") return "ضيف الموقع ده في Firebase ← Authentication ← Settings ← Authorized domains";
     if (c === "auth/popup-blocked") return "المتصفح منع نافذة جوجل — اسمح بالنوافذ وجرّب تاني";
     if (c === "auth/account-exists-with-different-credential") return "الإيميل ده متسجّل بطريقة تانية — ادخل بالإيميل وكلمة السر";
+    if (c === "email-taken") return "الإيميل ده متضاف في ورشة تانية — لازم صاحبها يشيله الأول";
     if (c === "short") return "الكمية دي أكبر من الموجود في المخزن";
     if (c === "gone") return "الصنف ده اتمسح من المخزن";
     return "حصلت مشكلة: " + (e?.message || c || "غير معروفة");
@@ -153,34 +163,15 @@
   const qtyU = (q, unit) => `${fmtQty(q)}${unit ? " " + unit : ""}`;
   const timeFmt = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
   const whenOf = (ts) => (ts?.toDate ? timeFmt.format(ts.toDate()) : "دلوقتي");
-  function randomCode(n = 8) {
-    const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    const r = crypto.getRandomValues(new Uint32Array(n));
-    return Array.from(r, (x) => abc[x % abc.length]).join("");
-  }
   function parseConfig(text) {
     const o = {};
     String(text).replace(/["']?(\w+)["']?\s*:\s*["']([^"']+)["']/g, (_, k, v) => { o[k] = v; });
     if (!o.apiKey || !o.projectId || !o.appId) return null;
     return { apiKey: o.apiKey, authDomain: o.authDomain || `${o.projectId}.firebaseapp.com`, projectId: o.projectId, appId: o.appId };
   }
-  const b64u = {
-    enc: (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
-    dec: (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))),
-  };
-  function makeInvite(code) {
-    const c = firebaseConfig();
-    return "KEEP1-" + b64u.enc(JSON.stringify({ a: c.apiKey, p: c.projectId, d: c.appId, w: cfg.wid, k: code, n: ws?.name || "" }));
-  }
-  function parseInvite(text) {
-    const m = String(text || "").match(/KEEP1-[A-Za-z0-9_-]+/);
-    if (!m) return null;
-    try {
-      const o = JSON.parse(b64u.dec(m[0].slice(6)));
-      if (!o.a || !o.p || !o.d || !o.w || !o.k) return null;
-      return { config: { apiKey: o.a, authDomain: `${o.p}.firebaseapp.com`, projectId: o.p, appId: o.d }, wid: o.w, code: o.k, name: o.n || "" };
-    } catch { return null; }
-  }
+  const normEmail = (e) => String(e || "").trim().toLowerCase();
+  const isEmail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && e.length <= 120;
+  const myEmail = () => (user?.emailVerified ? normEmail(user.email) : "");
 
   // Dialogs are built on demand; the Android back button and backdrop clicks close them like the others.
   function sheet(id, { title, body, foot = "", wide = false }) {
@@ -254,11 +245,19 @@
         "صاحب الورشة والعمال، كله يدخل بحساب جوجل بتاعه.");
       return;
     }
+    const email = myEmail();
     $("#stock-intro").innerHTML = introCard(`
-      <button class="btn primary" data-st="create">أنا صاحب الورشة — اعمل مخزن جديد</button>
-      <button class="btn ghost" data-st="join">انضم لورشة بكود دعوة</button>
+      ${email ? `
+      <div class="st-wait">
+        <span class="muted small">إيميلك</span>
+        <div class="st-code" dir="ltr">${esc(email)}</div>
+        <span class="st-wait-dot">مستني صاحب الورشة يضيفك… أول ما يضيفك هتدخل لوحدك</span>
+      </div>
+      <button class="btn primary" data-st="send-email">ابعت إيميلك لصاحب الورشة</button>` : `
+      <p class="muted small">العمال لازم يدخلوا بحساب جوجل عشان صاحب الورشة يضيفهم بالإيميل.</p>`}
+      <button class="btn ghost" data-st="create">أنا صاحب الورشة — اعمل مخزن جديد</button>
       <p class="muted small st-who">داخل بحساب <bdi>${esc(user.email || "")}</bdi> — <button class="linkish" data-st="signout">تسجيل خروج</button></p>`,
-      `أهلاً ${esc(user.displayName || "")}! لو إنت صاحب الورشة اعمل المخزن، ولو عامل الصق الدعوة اللي جاتلك.`);
+      `أهلاً ${esc(user.displayName || "")}! لو إنت عامل في ورشة، صاحب الورشة يضيف إيميلك ده من إعدادات المخزن وهتدخل على طول. ولو إنت صاحب الورشة اعمل المخزن.`);
   }
   const GOOGLE_G = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
   function introCard(actions, lead) {
@@ -755,16 +754,14 @@
   }
 
   // ---------- Settings ----------
-  let joinCode = "";
-  async function openSettings() {
-    if (isOwner() && !joinCode) {
-      try { joinCode = (await fb.getDoc(fb.doc(db, P("private", "join")))).data()?.code || ""; } catch { /* offline */ }
-    }
+  function openSettings() {
     renderSettings(true);
   }
   function renderSettings(open) {
     if (!open && !$("#st-settings")?.open) return;
     const owner = isOwner();
+    const joined = new Set(members.map((m) => m.email).filter(Boolean));
+    const pending = owner ? allowed.filter((e) => !joined.has(e)).sort() : [];
     const ms = members.slice().sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : String(a.name).localeCompare(String(b.name), "ar")));
     const d = sheet("st-settings", {
       title: "إعدادات المخزن",
@@ -776,16 +773,20 @@
           <div class="form-actions"><button class="btn primary sm" type="submit">حفظ</button></div>
         </form>
         ${owner ? `
-        <div class="card form">
-          <h2 class="card-title">ضيف ناس للورشة</h2>
-          <p class="muted small">ابعت الدعوة لأي حد في الورشة. يفتح التطبيق ← المخزن ← «انضم لورشة» ويلصقها. أي حد معاه الدعوة يقدر ينضم، فلو حد ساب الشغل غيّر الكود.</p>
-          <div class="st-code" dir="ltr">${esc(joinCode || "—")}</div>
-          <div class="form-actions">
-            <button class="btn primary sm" type="button" data-act="share-invite">مشاركة الدعوة</button>
-            <button class="btn ghost sm" type="button" data-act="copy-invite">نسخ</button>
-            <button class="btn text sm" type="button" data-act="new-code">تغيير الكود</button>
-          </div>
-        </div>
+        <form id="st-add-form" class="card form" autocomplete="off">
+          <h2 class="card-title">ضيف عامل للورشة</h2>
+          <p class="muted small">اكتب إيميل جوجل (Gmail) بتاع العامل. أول ما يفتح التطبيق ويدخل بحساب جوجل ده، هيلاقي نفسه في الورشة على طول.</p>
+          <label class="field"><input name="email" type="email" dir="ltr" required placeholder="name@gmail.com" autocomplete="off"></label>
+          <div class="form-actions"><button class="btn primary sm" type="submit">إضافة</button></div>
+          ${pending.length ? `
+          <div class="st-members st-pending">${pending.map((e) => `
+            <div class="st-member">
+              <span class="av">…</span>
+              <div class="grow"><b dir="ltr">${esc(e)}</b><div class="muted small">لسه مادخلش التطبيق</div></div>
+              <button class="btn text danger sm" type="button" data-unallow="${esc(e)}">شيل</button>
+            </div>`).join("")}
+          </div>` : ""}
+        </form>
         <form id="st-ws-form" class="card form">
           <h2 class="card-title">اسم الورشة</h2>
           <label class="field"><input name="name" maxlength="80" value="${esc(ws?.name || "")}" required></label>
@@ -796,7 +797,7 @@
           <div class="st-members">${ms.map((m) => `
             <div class="st-member">
               <span class="av">${esc(String(m.name || "?").charAt(0))}</span>
-              <div class="grow"><b>${esc(m.name)}</b>${m.uid === user.uid ? ' <span class="muted small">(إنت)</span>' : ""}<div class="muted small">${m.role === "owner" ? "صاحب الورشة" : "عامل — يسحب بس"}</div></div>
+              <div class="grow"><b>${esc(m.name)}</b>${m.uid === user.uid ? ' <span class="muted small">(إنت)</span>' : ""}<div class="muted small">${m.role === "owner" ? "صاحب الورشة" : "عامل — يسحب بس"}${owner && m.email ? ` · <bdi dir="ltr">${esc(m.email)}</bdi>` : ""}</div></div>
               ${owner && m.role !== "owner" ? `<button class="btn text danger sm" type="button" data-remove="${esc(m.uid)}">شيل</button>` : ""}
             </div>`).join("")}
           </div>
@@ -819,6 +820,27 @@
       const ok = await guarded(() => fb.updateDoc(fb.doc(db, P("members", user.uid)), { name, notify: f.notify.checked }).then(() => true));
       if (ok) toast("تم الحفظ ✔");
     });
+    $("#st-add-form", d)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = normEmail(e.target.email.value);
+      if (!isEmail(email)) return toast("اكتب الإيميل صح");
+      if (email === myEmail()) return toast("ده إيميلك إنت 🙂");
+      if (members.some((m) => m.email === email)) return toast("ده موجود في الورشة بالفعل");
+      const ok = await guarded(async () => {
+        const b = fb.writeBatch(db);
+        b.set(fb.doc(db, P("allowed", email)), { at: fb.serverTimestamp() });
+        b.set(fb.doc(db, "access", email), { wid: cfg.wid, by: user.uid, at: fb.serverTimestamp() });
+        try { await b.commit(); } catch (err) {
+          if (String(err?.code).endsWith("permission-denied")) throw { code: "email-taken" };
+          throw err;
+        }
+        return true;
+      });
+      if (ok) {
+        e.target.reset();
+        toast("اتضاف ✔ خليه يدخل التطبيق بحساب جوجل ده");
+      }
+    });
     $("#st-ws-form", d)?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const name = e.target.name.value.trim();
@@ -829,33 +851,41 @@
       const rm = e.target.closest("[data-remove]");
       if (rm) {
         const m = members.find((x) => x.uid === rm.dataset.remove);
-        if (m && confirm(`شيل «${m.name}» من الورشة؟ مش هيقدر يشوف المخزن تاني. (لو معاه الدعوة القديمة غيّر الكود)`)) {
-          if (await guarded(() => fb.deleteDoc(fb.doc(db, P("members", m.uid))).then(() => true))) toast("اتشال من الورشة");
+        if (m && confirm(`شيل «${m.name}» من الورشة؟ مش هيقدر يشوف المخزن تاني.`)) {
+          const ok = await guarded(async () => {
+            const b = fb.writeBatch(db);
+            b.delete(fb.doc(db, P("members", m.uid)));
+            if (m.email) unallow(b, m.email);
+            await b.commit();
+            return true;
+          });
+          if (ok) toast("اتشال من الورشة");
         }
         return;
       }
+      const un = e.target.closest("[data-unallow]");
+      if (un) {
+        const email = un.dataset.unallow;
+        if (!confirm(`شيل ${email}؟`)) return;
+        const ok = await guarded(async () => { const b = fb.writeBatch(db); unallow(b, email); await b.commit(); return true; });
+        if (ok) toast("اتشال");
+        return;
+      }
       const act = e.target.closest("[data-act]")?.dataset.act;
-      if (act === "share-invite") shareInvite();
-      else if (act === "copy-invite") copyText(inviteMessage()).then((ok) => toast(ok ? "اتنسخت الدعوة ✔" : "انسخ الكود يدوي"));
-      else if (act === "new-code") {
-        if (!confirm("تغيير الكود؟ الدعوة القديمة مش هتشتغل، واللي انضموا قبل كده هيفضلوا.")) return;
-        const code = randomCode();
-        if (await guarded(() => fb.setDoc(fb.doc(db, P("private", "join")), { code }).then(() => true))) {
-          joinCode = code;
-          renderSettings();
-          toast("تم تغيير الكود — ابعت الدعوة الجديدة");
-        }
-      } else if (act === "signout") {
+      if (act === "signout") {
         if (!confirm("تسجيل الخروج من الجهاز ده؟")) return;
         await leaveDevice();
       } else if (act === "leave") {
-        if (!confirm("تخرج من الورشة؟ هتحتاج دعوة جديدة عشان ترجع.")) return;
+        if (!confirm("تخرج من الورشة؟ صاحب الورشة هيحتاج يضيفك تاني عشان ترجع.")) return;
         await guarded(async () => {
-          await fb.deleteDoc(fb.doc(db, P("members", user.uid)));
-          await fb.setDoc(fb.doc(db, "users", user.uid), { wid: "" });
+          const b = fb.writeBatch(db);
+          b.delete(fb.doc(db, P("members", user.uid)));
+          if (myEmail()) unallow(b, myEmail());
+          b.set(fb.doc(db, "users", user.uid), { wid: "" });
+          await b.commit();
         });
         stopListening();
-        me = null; ws = null; items = []; members = []; lastLow = null;
+        me = null; ws = null; items = []; members = []; allowed = []; lastLow = null;
         cfg.wid = ""; saveCfg();
         if (NATIVE?.stockWatch) NATIVE.stockWatch("");
         $$("dialog.st-sheet[open]").forEach((x) => x.close());
@@ -864,11 +894,17 @@
       }
     };
   }
+  // Takes an email off the workshop (both its entry in the workshop and the lookup by email).
+  function unallow(batch, email) {
+    batch.delete(fb.doc(db, P("allowed", email)));
+    batch.delete(fb.doc(db, "access", email));
+  }
   async function leaveDevice() {
     stopListening();
+    stopWaiting();
     try { await fb.signOut(auth); } catch { /* ignore */ }
     if (NATIVE?.stockWatch) NATIVE.stockWatch("");
-    me = null; ws = null; items = []; members = []; joinCode = ""; lastLow = null;
+    me = null; ws = null; items = []; members = []; allowed = []; lastLow = null;
     cfg = cfg.config ? { config: cfg.config } : {};
     saveCfg();
     user = null;
@@ -876,12 +912,6 @@
     render();
   }
 
-  function inviteMessage() {
-    const inv = makeInvite(joinCode);
-    return `انضم لمخزن «${ws?.name || "الورشة"}» على تطبيق دفتر الشغل 📦\n\n`
-      + `من التطبيق: افتح «المخزن» ← «انضم لورشة بكود دعوة» والصق الرسالة دي.\n`
-      + `أو افتح اللينك ده: ${WEB_URL}#join=${inv}\n\n${inv}`;
-  }
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
     const t = document.createElement("textarea");
@@ -893,17 +923,17 @@
     t.remove();
     return ok;
   }
-  async function shareInvite() {
-    if (!joinCode) return toast("مفيش نت — جرّب تاني");
-    const text = inviteMessage();
+  async function shareText(text) {
     if (NATIVE?.shareText) { NATIVE.shareText(text); return; }
     if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === "AbortError") return; } }
-    toast((await copyText(text)) ? "اتنسخت الدعوة — ابعتها على واتساب" : "انسخ الكود يدوي");
+    toast((await copyText(text)) ? "اتنسخ ✔ ابعته على واتساب" : "انسخه يدوي");
+  }
+  function sendMyEmail() {
+    shareText(`ضيفني على مخزن الورشة في تطبيق دفتر الشغل 🙏\nمن المخزن ← الإعدادات ⚙ ← «ضيف عامل للورشة» واكتب الإيميل ده:\n${myEmail()}`);
   }
 
   // ---------- Sign-in (Google for everyone; email as a fallback) ----------
   const signedIn = () => !!user && !user.isAnonymous;
-  let pendingInvite = ""; // an invite waiting for the person to sign in first
 
   // The OAuth client of the project's Google sign-in, read from Firebase's public project config
   // (so turning Google on in the console is enough; nothing to copy into the app).
@@ -944,7 +974,49 @@
     return (await fb.signInWithPopup(auth, provider, fb.browserPopupRedirectResolver)).user;
   }
 
-  // After any sign-in: go straight to this person's workshop if they already belong to one.
+  // Join the workshop the owner added this person's Google email to.
+  async function joinByEmail(quiet) {
+    const email = myEmail();
+    if (!email) return false;
+    let wid = "";
+    try {
+      const s = await fb.getDoc(fb.doc(db, "access", email));
+      wid = s.exists() ? s.data().wid || "" : "";
+    } catch (e) { if (!quiet) throw e; return false; }
+    if (!wid) return false;
+    const ref = fb.doc(db, `workshops/${wid}/members/${user.uid}`);
+    const existing = await fb.getDoc(ref).catch(() => null);
+    if (!existing?.exists()) {
+      const name = String(A.state.profile.name || user.displayName || email.split("@")[0]).trim().slice(0, 60);
+      await fb.setDoc(ref, { name, role: "worker", email, joinedAt: fb.serverTimestamp(), notify: false });
+    }
+    await fb.setDoc(fb.doc(db, "users", user.uid), { wid });
+    cfg.wid = wid;
+    saveCfg();
+    await connect();
+    $$("dialog.st-sheet[open]").forEach((x) => x.close());
+    A.showView("stock");
+    toast(`أهلاً بيك في ${ws?.name || "الورشة"} ✔`);
+    return true;
+  }
+
+  // While a signed-in worker waits to be added: join the moment the owner adds their email.
+  let waitUnsub = null;
+  function stopWaiting() { if (waitUnsub) { waitUnsub(); waitUnsub = null; } }
+  function waitForAccess() {
+    stopWaiting();
+    const email = myEmail();
+    if (!email || connected()) return;
+    let busyJoin = false;
+    waitUnsub = fb.onSnapshot(fb.doc(db, "access", email), (s) => {
+      if (!s.exists() || connected() || busyJoin) return;
+      busyJoin = true;
+      joinByEmail(true).catch((e) => { console.error(e); toast(errMsg(e)); }).finally(() => { busyJoin = false; });
+    }, () => {});
+  }
+
+  // After any sign-in: go straight to this person's workshop if they already belong to one,
+  // or join the one the owner added their email to.
   async function afterSignIn(u) {
     user = u;
     let wid = "";
@@ -967,8 +1039,9 @@
         saveCfg();
       }
     }
+    if (await joinByEmail(false)) return;
     render();
-    if (pendingInvite) { const inv = pendingInvite; pendingInvite = ""; openJoin(inv); }
+    waitForAccess();
   }
 
   async function doGoogle() {
@@ -1067,7 +1140,7 @@
       title: "مخزن جديد",
       body: `
         <form id="st-ws-new" class="st-steps">
-          <p>إنت هتبقى صاحب المخزن: تضيف الخامات وتعدّلها وتورّد، وتبعت دعوة للعمال يسحبوا.</p>
+          <p>إنت هتبقى صاحب المخزن: تضيف الخامات وتعدّلها وتورّد، وتضيف العمال بإيميل جوجل بتاعهم عشان يسحبوا.</p>
           <label class="field"><span>اسم الورشة</span><input name="ws" required maxlength="80" placeholder="مثال: ورشة النجارة — المصنع"></label>
           <label class="field"><span>اسمك</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || user?.displayName || "")}"></label>
         </form>`,
@@ -1078,15 +1151,12 @@
       const f = e.target;
       const ok = await guarded(async () => {
         const ref = fb.doc(fb.collection(db, "workshops"));
-        const code = randomCode();
         const b = fb.writeBatch(db);
         b.set(ref, { name: f.ws.value.trim(), ownerUid: user.uid, createdAt: fb.serverTimestamp() });
-        b.set(fb.doc(db, `workshops/${ref.id}/private/join`), { code });
-        b.set(fb.doc(db, `workshops/${ref.id}/members/${user.uid}`), { name: f.name.value.trim(), role: "owner", code: "", joinedAt: fb.serverTimestamp(), notify: true });
+        b.set(fb.doc(db, `workshops/${ref.id}/members/${user.uid}`), { name: f.name.value.trim(), role: "owner", joinedAt: fb.serverTimestamp(), notify: true });
         b.set(fb.doc(db, "users", user.uid), { wid: ref.id });
         await b.commit();
         cfg.wid = ref.id;
-        joinCode = code;
         saveCfg();
         await connect();
         return true;
@@ -1096,69 +1166,6 @@
       A.showView("stock");
       setNotify(true);
       toast("المخزن جاهز ✔ ابدأ سجّل الخامات بزر +");
-    });
-  }
-
-  // ---------- Join with an invite ----------
-  function openJoin(prefill = "") {
-    const d = sheet("st-setup", {
-      title: "انضم لورشة",
-      body: `
-        <form id="st-join" class="st-steps" autocomplete="off">
-          <p>صاحب الورشة يبعتلك دعوة من إعدادات المخزن. انسخ الرسالة كلها والصقها هنا.</p>
-          <label class="field"><span>الدعوة</span><textarea name="invite" rows="4" dir="ltr" required placeholder="KEEP1-…">${esc(prefill)}</textarea></label>
-          <div id="st-join-ws" class="st-join-ws" hidden></div>
-          <label class="field"><span>اسمك (هيظهر لصاحب الورشة في سجل الحركة)</span><input name="name" required maxlength="60" value="${esc(A.state.profile.name || user?.displayName || "")}"></label>
-          ${signedIn() ? `<p class="muted small">هتنضم بحساب: <bdi>${esc(user.email || "")}</bdi></p>` : ""}
-        </form>`,
-      foot: `<button class="btn primary" form="st-join" type="submit">${signedIn() ? "انضم" : "سجّل بجوجل وانضم"}</button>`,
-    });
-    const f = $("#st-join", d);
-    const show = () => {
-      const inv = parseInvite(f.invite.value);
-      const box = $("#st-join-ws", d);
-      box.hidden = !inv;
-      if (inv) box.innerHTML = `ورشة: <b>${esc(inv.name || "—")}</b>`;
-    };
-    f.invite.addEventListener("input", show);
-    show();
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const inv = parseInvite(f.invite.value);
-      if (!inv) return toast("الدعوة مش صحيحة — انسخ الرسالة كلها من صاحب الورشة");
-      const name = f.name.value.trim();
-      if (!name) return toast("اكتب اسمك");
-      if (app && JSON.stringify(inv.config) !== JSON.stringify(firebaseConfig())) {
-        // Another Firebase project: restart cleanly with its settings, then finish joining.
-        cfg = { config: inv.config };
-        saveCfg();
-        sessionStorage.setItem("keep.stock.pendingJoin", JSON.stringify({ invite: f.invite.value, name }));
-        location.reload();
-        return;
-      }
-      if (!app) await guarded(() => boot(inv.config));
-      if (!signedIn()) {
-        const u = await guarded(signInGoogle);
-        if (!u) return;
-        user = u;
-      }
-      const ok = await guarded(async () => {
-        const ref = fb.doc(db, `workshops/${inv.wid}/members/${user.uid}`);
-        const existing = await fb.getDoc(ref).catch(() => null);
-        if (!existing?.exists()) {
-          await fb.setDoc(ref, { name, role: "worker", code: inv.code, joinedAt: fb.serverTimestamp(), notify: false });
-        }
-        await fb.setDoc(fb.doc(db, "users", user.uid), { wid: inv.wid });
-        cfg = { ...cfg, config: cfg.config || (BAKED ? undefined : inv.config), wid: inv.wid };
-        saveCfg();
-        await connect();
-        return true;
-      });
-      if (!ok) return;
-      d.close();
-      if (location.hash.startsWith("#join=")) history.replaceState(null, "", location.pathname + location.search);
-      A.showView("stock");
-      toast(`أهلاً بيك في ${ws?.name || "الورشة"} ✔`);
     });
   }
 
@@ -1172,7 +1179,7 @@
       else if (st === "email") openEmailSignIn();
       else if (st === "config") openConfigStep();
       else if (st === "create") openCreateWorkshop();
-      else if (st === "join") openJoin();
+      else if (st === "send-email") sendMyEmail();
       else if (st === "signout") leaveDevice();
     });
     $("#stock-search").addEventListener("input", renderList);
@@ -1203,40 +1210,34 @@
     $("#stock-reorder").addEventListener("click", reorder);
     $("#stock-report").addEventListener("click", report);
     window.addEventListener("online", () => render());
-    window.addEventListener("hashchange", () => {
-      if (location.hash.startsWith("#join=") && !connected()) { A.showView("stock"); openJoin(decodeURIComponent(location.hash.slice(6))); }
-    });
   }
 
   // ---------- Start ----------
   async function start() {
     bind();
     render();
-    const hashInvite = location.hash.startsWith("#join=") ? decodeURIComponent(location.hash.slice(6)) : "";
-    const pending = sessionStorage.getItem("keep.stock.pendingJoin");
-    sessionStorage.removeItem("keep.stock.pendingJoin");
+    // Old invite links (#join=…) are no longer used.
+    if (location.hash.startsWith("#join=")) history.replaceState(null, "", location.pathname + location.search);
     if (firebaseConfig()) {
       try {
         await boot(firebaseConfig());
         if (signedIn() && cfg.wid) {
           try {
             await connect();
-            if (!hashInvite) A.showView("stock");
+            A.showView("stock");
           } catch (e) {
             if (e.code === "not-member" || String(e.code).endsWith("permission-denied")) removed();
             else throw e;
           }
+        } else if (signedIn()) {
+          // Signed in but not in a workshop yet: maybe the owner has added this email since.
+          if (!(await joinByEmail(true).catch(() => false))) waitForAccess();
         }
       } catch (e) {
         console.error(e);
         toast(errMsg(e));
       }
       render();
-    }
-    const invite = pending ? JSON.parse(pending).invite : hashInvite;
-    if (invite && !connected()) {
-      A.showView("stock");
-      openJoin(invite);
     }
   }
 
@@ -1256,6 +1257,6 @@
     if (connected()) { filter = "need"; render(); }
   };
   // Test hook.
-  window.__keepStock = { get items() { return items; }, get me() { return me; }, get ws() { return ws; }, parseInvite, makeInvite: () => makeInvite(joinCode), inviteMessage };
+  window.__keepStock = { get items() { return items; }, get me() { return me; }, get ws() { return ws; }, get allowed() { return allowed; } };
   start();
 })();
